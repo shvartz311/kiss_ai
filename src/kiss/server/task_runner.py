@@ -3862,6 +3862,11 @@ class _TaskRunnerMixin:
                 "timeout": _raw_timeout if isinstance(_raw_timeout, int | float) else None,
                 "inherited": inherited_keys(cmd.get("provenance")),
             }
+            # The person who started the run, when a proxy forwarded one
+            # (``KISS_IDENTITY_HEADER``; ``dispatch`` stamped the command).
+            _identity = cmd.get("identity")
+            if isinstance(_identity, str) and _identity:
+                agent.run_config["identity"] = _identity
             # The record each subtask is published with: the run's.  What
             # it says of the budget is not true of every queued
             # follow-up: one sent with a budget of its own runs under
