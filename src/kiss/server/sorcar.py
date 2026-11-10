@@ -1246,7 +1246,10 @@ class ServerApi:
            overwriting any client-supplied value so it cannot be
            spoofed — which keys the backend's per-connection
            autocomplete state, and drops a ``tabUser`` that no other
-           daemon's stream wrote (:meth:`_tab_user`).
+           daemon's stream wrote (:meth:`_tab_user`).  Stamps the
+           connection's forwarded ``identity`` (``KISS_IDENTITY_HEADER``)
+           the same way, dropping it from the command when the
+           connection has none.
         4. Stamps whose command it is, ``user`` and ``isOwner``,
            whatever the client wrote there (:meth:`_stamp_sender`):
            every check below and every handler reads these two.
@@ -1344,6 +1347,11 @@ class ServerApi:
         if not ctx.conn_state.get("peer"):
             cmd.pop("tabUser", None)
         cmd["connId"] = ctx.conn_state["conn_id"]
+        identity = ctx.conn_state.get("identity", "")
+        if identity:
+            cmd["identity"] = identity
+        else:
+            cmd.pop("identity", None)
         await self._stamp_sender(cmd, ctx)
         if ctx.conn_state.get("token") and cmd["type"] == "addAllowedUser":
             # A guest's: its handler refuses it, with the event that the
