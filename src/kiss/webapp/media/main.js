@@ -26340,7 +26340,7 @@
   function steerMessagePanel(ev, target, ownerTabId) {
     const panel = createUserTextPanel(
       'user-msg',
-      'Message',
+      ev.identity ? 'Message from ' + String(ev.identity) : 'Message',
       ev.text || '',
       ev.ts,
     );
@@ -26777,6 +26777,9 @@
         s.parent_task_id,
       ]);
     }
+    // The person who started the task, when the daemon runs behind an
+    // authenticating proxy (settings.identity, KISS_IDENTITY_HEADER).
+    if (s && s.identity) rows.push(['By', metaText(s.identity)]);
     const agent = metaAgentText(s);
     if (agent !== '\u2014') rows.push(['Agent', agent]);
     return rows;
