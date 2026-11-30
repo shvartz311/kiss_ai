@@ -207,6 +207,7 @@ _NON_TOOL_METHODS = frozenset(
         "send_message",
         "send_typing",
         "is_from_bot",
+        "is_other_bot",
         "strip_bot_mention",
         "disconnect",
         "get_tool_methods",
@@ -287,6 +288,17 @@ class ToolMethodBackend:
 
         Returns:
             Whether the message was sent by the bot itself.
+        """
+        return False
+
+    def is_other_bot(self, msg: dict[str, Any]) -> bool:
+        """Return ``False``.  Override for platforms that mark messages of other bots.
+
+        Args:
+            msg: Message dict from :meth:`poll_messages`.
+
+        Returns:
+            Whether the message was sent by a bot other than this one.
         """
         return False
 
@@ -893,6 +905,19 @@ def _thread_replies(
         if len(page) < _THREAD_PAGE_SIZE or not cursor or cursor == oldest:
             return replies
         oldest = cursor
+
+
+def _sender_id(msg: dict[str, Any]) -> str:
+    """Return the ID the allow list matches for *msg*.
+
+    Args:
+        msg: Message dict from the backend.
+
+    Returns:
+        The sender's user ID, else its bot ID (a bot posting without a
+        user, such as a Slack incoming webhook), else ``""``.
+    """
+    return str(msg.get("user") or msg.get("bot_id") or "")
 
 
 def _message_ts(msg: dict[str, Any]) -> float:
@@ -2275,9 +2300,9 @@ class ChannelRunner:
             msg: Message dict from ``poll_messages``.
             allow: The effective allow set, ``None`` when everyone may write.
         """
-        if self._backend.is_from_bot(msg):
+        if self._is_ignored_bot(msg, allow):
             return False
-        user_id = msg.get("user", "")
+        user_id = _sender_id(msg)
         if allow is not None and user_id not in allow:
             self._maybe_send_pairing(channel_id, msg, user_id)
             return False
@@ -2398,6 +2423,27 @@ class ChannelRunner:
         self._save_state()
         thread_ts = msg.get("thread_ts", msg.get("ts", ""))
         self._send_reply(channel_id, self._pairing_reply_text(code), thread_ts, msg)
+
+    def _is_ignored_bot(self, msg: dict[str, Any], allow: set[str] | None) -> bool:
+        """Check whether *msg* comes from a bot the runner must not answer.
+
+        The runner's own messages are always ignored.  Another bot's
+        message is ignored unless its user ID (or, for a bot that posts
+        without a user, its bot ID) is named in the allow list, so bots
+        never trigger tasks (or pairing replies) by default.
+
+        Args:
+            msg: Message dict from the backend.
+            allow: The effective allow set, ``None`` when everyone is allowed.
+
+        Returns:
+            True if the message must be skipped.
+        """
+        if self._backend.is_from_bot(msg):
+            return True
+        if not self._backend.is_other_bot(msg):
+            return False
+        return allow is None or _sender_id(msg) not in allow
 
     def _has_bot_reply(self, channel_id: str, msg: dict[str, Any]) -> bool:
         """Check if the bot has already replied to a message's thread.
@@ -2701,12 +2747,12 @@ class ChannelRunner:
         allow = self._effective_allow()
         selected: list[dict[str, Any]] = []
         for reply in replies:
-            if self._backend.is_from_bot(reply):
+            if self._is_ignored_bot(reply, allow):
                 continue
             ts = str(reply.get("ts", ""))
             if not ts or ts == thread_ts:
                 continue
-            if allow is not None and reply.get("user", "") not in allow:
+            if allow is not None and _sender_id(reply) not in allow:
                 continue
             if _ts_float(ts) <= last:
                 continue
@@ -3213,7 +3259,10 @@ def channel_main(
         parser.add_argument(
             "--allow-users",
             default="",
-            help="Comma-separated usernames or user IDs to allow",
+            help=(
+                "Comma-separated usernames or user IDs to allow; other bots are "
+                "ignored unless their user ID (or bot ID) is listed here"
+            ),
         )
         parser.add_argument(
             "--pairing",
