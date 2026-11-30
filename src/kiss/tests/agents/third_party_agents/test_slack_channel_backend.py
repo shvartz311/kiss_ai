@@ -152,6 +152,7 @@ class TestSlackChannelBackendMethods:
         """
         assert self.backend.find_user("UD7PM70GG") == "UD7PM70GG"
         assert self.backend.find_user("W012ABCDEFG") == "W012ABCDEFG"
+        assert self.backend.find_user("B012ABCDEFG") == "B012ABCDEFG"
 
     def test_join_channel_swallows_api_error(self) -> None:
         """join_channel silently ignores SlackApiError."""

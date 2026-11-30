@@ -508,6 +508,7 @@ class SlackChannelBackend(ToolMethodBackend):
         self._lazy_muse: bool = False
         self._wire_lock = threading.Lock()
         self._bot_user_id: str = ""
+        self._bot_id: str = ""
         self._connection_info: str = ""
         self._workspace = workspace
         self._api_base_url: str = _api_base()
@@ -561,6 +562,7 @@ class SlackChannelBackend(ToolMethodBackend):
         try:
             auth = self._client.auth_test()
             self._bot_user_id = auth.get("user_id", "")
+            self._bot_id = auth.get("bot_id", "")
             self._connection_info = (
                 f"Authenticated as {auth.get('user', '')} in {auth.get('team', '')}"
             )
@@ -614,7 +616,8 @@ class SlackChannelBackend(ToolMethodBackend):
         """Find a Slack user ID by display name or username.
 
         A *username* that is already a Slack user ID (``U…`` or ``W…``)
-        is returned unchanged, avoiding a full ``users.list``
+        or a bot ID (``B…``, for allow-listing bots that post without a
+        user) is returned unchanged, avoiding a full ``users.list``
         pagination (rate-limited on large workspaces).
 
         Args:
@@ -624,7 +627,7 @@ class SlackChannelBackend(ToolMethodBackend):
             User ID string, or None if not found.
         """
         assert self._client is not None
-        if re.fullmatch(r"[UW][A-Z0-9]{7,}", username):
+        if re.fullmatch(r"[UWB][A-Z0-9]{7,}", username):
             return username
         cursor = ""
         while True:
@@ -736,9 +739,14 @@ class SlackChannelBackend(ToolMethodBackend):
         """Release Slack backend state before stop or reconnect."""
         self._client = None
         self._bot_user_id = ""
+        self._bot_id = ""
 
     def is_from_bot(self, msg: dict[str, Any]) -> bool:
         """Check if a message was sent by the bot itself.
+
+        Only the signed-in identity counts: its user ID, or its bot ID
+        when the token is a bot token.  Messages of other bots are
+        reported by :meth:`is_other_bot`.
 
         Args:
             msg: Message dict from poll_messages.
@@ -746,7 +754,20 @@ class SlackChannelBackend(ToolMethodBackend):
         Returns:
             True if the message is from the bot.
         """
-        return bool(msg.get("bot_id")) or msg.get("user", "") == self._bot_user_id
+        if self._bot_id and msg.get("bot_id") == self._bot_id:
+            return True
+        return bool(self._bot_user_id) and msg.get("user", "") == self._bot_user_id
+
+    def is_other_bot(self, msg: dict[str, Any]) -> bool:
+        """Check if a message was sent by a bot other than this one.
+
+        Args:
+            msg: Message dict from poll_messages.
+
+        Returns:
+            True if the message carries a ``bot_id`` and is not the bot's own.
+        """
+        return bool(msg.get("bot_id")) and not self.is_from_bot(msg)
 
     def strip_bot_mention(self, text: str) -> str:
         """Remove bot mention markers from message text.
