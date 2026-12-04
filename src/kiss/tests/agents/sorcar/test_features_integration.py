@@ -31,7 +31,7 @@ from kiss.tests.core.test_features_integration import (  # noqa: F401
 # WebUseTool but left out of BROWSER_TOOL_NAMES or vice versa.
 _EXPECTED_BROWSER_TOOLS = {
     "go_to_url", "click", "type_text", "press_key", "scroll", "screenshot",
-    "get_page_content", "show_browser", "close_browser",
+    "get_page_content", "show_browser", "set_browser_flags", "close_browser",
     "evaluate_script", "list_console_messages", "list_network_requests", "wait_for",
     "attach_to_chrome", "use_my_chrome",
 }

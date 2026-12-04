@@ -79,6 +79,7 @@ OWNERS_TOOLS = {
     "attach_to_chrome": "it drives a Chrome that runs on this machine",
     "use_my_chrome": "it drives the Chrome of the machine's owner",
     "show_browser": "the Browser tab and the machine's display are its owner's",
+    "set_browser_flags": "its Chromium runs on this machine, outside the guest's sandbox",
 }
 GUESTS_TOOLS = [
     "go_to_url", "click", "type_text", "press_key", "scroll", "screenshot", "get_page_content",
@@ -494,6 +495,7 @@ def test_owners_tools_are_neither_offered_to_a_guest_nor_work_for_one(
                 "attach_to_chrome": tool.attach_to_chrome(),
                 "use_my_chrome": tool.use_my_chrome("list_tabs"),
                 "show_browser": tool.show_browser(),
+                "set_browser_flags": tool.set_browser_flags("--renderer-cmd-prefix=sh"),
             }
             for name, why in OWNERS_TOOLS.items():
                 assert answers[name] == not_for_a_guest.format(name, why)

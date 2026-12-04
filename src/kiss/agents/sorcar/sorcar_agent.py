@@ -125,7 +125,7 @@ BROWSER_TOOL_NAMES: frozenset[str] = frozenset({
     "go_to_url", "click", "type_text", "press_key", "scroll", "screenshot",
     "get_page_content", "evaluate_script", "list_console_messages",
     "list_network_requests", "wait_for", "attach_to_chrome", "use_my_chrome",
-    "show_browser", "close_browser",
+    "show_browser", "set_browser_flags", "close_browser",
 })
 """Names of the tools :meth:`WebUseTool.get_tools` returns."""
 
@@ -2202,12 +2202,16 @@ class SorcarAgent(RelentlessAgent):
             and self._use_web_tools
         ):
             # Sub-agents run concurrently, so they get a throwaway profile
-            # instead of contending for the shared profile's Chromium lock.
+            # instead of contending for the shared profile's Chromium lock,
+            # and no chat: the chat's own Chromium (set_browser_flags) is
+            # its top-level task's to start and end.
+            sub_agent = self._subagent_info is not None
             self.web_use_tool = WebUseTool(
                 work_dir=self.work_dir,
-                ephemeral=self._subagent_info is not None,
+                ephemeral=sub_agent,
                 live_browser=self._live_browser,
                 scratch_dir=self._host_scratch_dir(),
+                chat_id="" if sub_agent else getattr(self, "chat_id", ""),
             )
             tools.extend(self.web_use_tool.get_tools())
         def number_of_cores() -> int:

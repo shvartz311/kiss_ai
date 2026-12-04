@@ -1368,12 +1368,13 @@ Every tool call passes through two stages in order:
 - `commit_and_merge()` commits every worktree and squash-merges it into the branch the task started from.
 - Not in Docker.
 
-### Browser (15)
+### Browser (16)
 
-- **Tools**: `go_to_url`, `click`, `type_text`, `press_key`, `scroll`, `screenshot`, `get_page_content`, `show_browser`, `close_browser`, `evaluate_script`, `list_console_messages`, `list_network_requests`, `wait_for`, `attach_to_chrome`, `use_my_chrome` (section 17).
+- **Tools**: `go_to_url`, `click`, `type_text`, `press_key`, `scroll`, `screenshot`, `get_page_content`, `show_browser`, `set_browser_flags`, `close_browser`, `evaluate_script`, `list_console_messages`, `list_network_requests`, `wait_for`, `attach_to_chrome`, `use_my_chrome` (section 17).
 - **Patchright/Chromium actions and availability**:
   - `click(element_id, action)` clicks or hovers, `type_text(element_id, text, press_enter)`, `scroll(direction, amount)`, `screenshot(file_path)`, `get_page_content(text_only)`.
   - `show_browser(visible)` streams the page into the KISS Browser tab on every surface.
+  - `set_browser_flags(flags)` gives the chat's browser extra Chromium switches, one a line (section 17).
   - Sub-agents get an ephemeral profile.
   - Offered only in profiles that include the `browser` group (`full`, `review`, `browser` and composites) with "Use web tools" on.
 - **DevTools-grade observation** **NEW**:
@@ -1556,13 +1557,13 @@ Tool profiles (`TOOL_PROFILES` and `TOOL_GROUPS` in `sorcar_agent.py`):
 | Profile | Tools kept | Used by |
 | --- | --- | --- |
 | `full` | everything above | default |
-| `review` **CHANGED** | `shell` + `browser` groups, `memory_search`, `memory_pull`, `memory_read`, `memory_list`, `decide`, `summary`, `talk` (26 tools); aliases `readonly`, `read_only`, `read-only` | read-only reviewer sub-agents (section 10): named by the caller, or inferred for a sub-agent in a reviewer's sub-tree whose task asks for no change (`KISS_TOOL_PROFILES=0` turns the inference off) |
+| `review` **CHANGED** | `shell` + `browser` groups, `memory_search`, `memory_pull`, `memory_read`, `memory_list`, `decide`, `summary`, `talk` (27 tools); aliases `readonly`, `read_only`, `read-only` | read-only reviewer sub-agents (section 10): named by the caller, or inferred for a sub-agent in a reviewer's sub-tree whose task asks for no change (`KISS_TOOL_PROFILES=0` turns the inference off) |
 | `assistant` | `shell` + `user` + `decide` + `control` groups (9 tools) | conversational runs without file edits; one of the three profiles (`shell`, `assistant`, `review`) that `/rsi7d` proposes when a full-toolset SEA used fewer tools |
 | `none` **NEW** | nothing built in (`finish` plus what the SEA's `tools()` hook returns) | `/ask`, `/install`, `/machine`, `/good_morning`, `/memory_consolidate`, `/memory_quiz`, `/recommendations`, `/sync_history_and_memory`, `/timeline` (all locked) |
 | `bash` | `Bash` | `/sh` (locked), `/remember`, `/forget`, `/task_update` |
 | `shell` | `Bash`, `bash_job`, `Read`, `run_commands_parallel` | `/skillopt` |
 | `edit` **NEW** | `Edit`, `Write`, `create_worktree`, `commit_and_merge`, `checkpoint`, `rollback` | `/sync` runs on `shell+edit+agents` (locked) |
-| `browser` **NEW** | the fifteen browser tools | |
+| `browser` **NEW** | the sixteen browser tools | |
 | `memory` **NEW** | the seven `memory_*` tools | |
 | `agents` **NEW** | `run_agent`, `agent_job`, `run_parallel`, `number_of_cores` | |
 | `mcp` **NEW** | `connect_mcp_server`, `finish_mcp_server_connect` and, with them, the configured MCP servers' tools | |
@@ -3891,7 +3892,7 @@ The left sidebar, a drawer on a phone:
 - **Agent browser** (`src/kiss/agents/sorcar/web_use_tool.py`, 3,894 lines):
   - `WebUseTool` drives Chromium through Patchright (`patchright>=1.63.0`; stock Playwright is the import fallback) and prefers an installed Google Chrome to the bundled Chromium, which is downloaded on first use when missing (900 s deadline).
   - A page comes back as an accessibility tree: a `Page:`/`URL:` header and interactive elements numbered `[N]`, cut at 50,000 characters.
-  - 15 tools (parameters: section 7): `go_to_url` (also `tab:list` and `tab:N`), `click`, `type_text`, `press_key`, `scroll`, `screenshot`, `get_page_content`, `evaluate_script`, `list_console_messages`, `list_network_requests`, `wait_for`, `attach_to_chrome`, `use_my_chrome`, `show_browser`, `close_browser`.
+  - 16 tools (parameters: section 7): `go_to_url` (also `tab:list` and `tab:N`), `click`, `type_text`, `press_key`, `scroll`, `screenshot`, `get_page_content`, `evaluate_script`, `list_console_messages`, `list_network_requests`, `wait_for`, `attach_to_chrome`, `use_my_chrome`, `show_browser`, `set_browser_flags`, `close_browser`.
   - Navigation and driver recovery:
     - A tab the page opens itself (`target="_blank"`) becomes the current one **CHANGED** (11-04).
     - A navigation Chromium aborts with `net::ERR_NETWORK_CHANGED` is issued up to 3 times **CHANGED** (09-30).
@@ -3985,6 +3986,14 @@ The left sidebar, a drawer on a phone:
   - A tab the agent took over from a sign-in hand-off (below) is the exception **NEW** (11-30): nothing is carried into it or out of it. `show_browser(visible=False)` closes that tab, opens its page nowhere, and the agent goes on headless in its own session as it was before the take-over. The tab is also closed when the task ends or the agent leaves it another way (`close_browser()`, `attach_to_chrome`, the next take-over), because no agent can take it a second time; another tab the agent went on to from it (`tab:N`) stays open.
   - That browser has its own persistent profile, `~/.kiss/browser-tab-profile`.
   - Without a daemon the agent's profile reopens in a visible window.
+- **`set_browser_flags`** **NEW** (12-03):
+  - Keeps extra Chromium switches for the chat in `~/.kiss/browser_flags/<chat id>/flags`, e.g. `--host-resolver-rules=MAP localhost:3000 127.0.0.1:3001`, so two chats on one machine can each open their own copy of a web app under the one address the app accepts. Empty flags remove them. Switches the tool sets itself (the profile, the debugging port, headless) are refused.
+  - A chat with switches browses in a Chromium of its own (a detached headless process with the profile `~/.kiss/browser_flags/<chat id>/profile`, driven over DevTools), because the Browser tab's Chromium is one process for every chat and a switch cannot differ inside it.
+  - `show_browser()` shows every tab of that Chromium as a Browser tab (badge "Chromium of chat" and the first 8 characters of the chat id), streamed like a tab of the user's Chrome; `show_browser(visible=False)` closes those Browser tabs and the pages stay.
+  - At the end of a task the Chromium stays while one of its Browser tabs is open, so the user keeps the page and the chat's next task finds it signed in; otherwise it ends with the task. `close_browser()` and a change of the switches end it.
+  - One that an earlier daemon process left is ended, never driven: the chat's next web tool call starts another on the same profile, so its logins are kept and its pages are not.
+  - A sub-agent's browser belongs to no chat and takes no switches.
+  - Tests: `test_browser_flags.py` (two chats, two Chromiums, one address).
 
 ### Web research, sign-in hand-off and recorded use
 

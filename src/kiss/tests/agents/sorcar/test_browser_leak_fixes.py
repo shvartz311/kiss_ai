@@ -39,6 +39,7 @@ from kiss.agents.sorcar.web_use_tool import (
     _Watchdog,
     _watchdog_kill,
 )
+from kiss.core.config import kiss_home
 from kiss.core.processes import pid_alive, process_identity
 from kiss.tests.conftest import posix_only
 from kiss.tests.server.pause import Pause
@@ -503,12 +504,14 @@ class TestSubagentBrowserPolicy:
 
         agent = ChatSorcarAgent("subagent-browser-policy-test")
         agent._subagent_info = {"parent_task_id": "", "parent_tab_id": ""}
+        agent._chat_id = "subagent-policy-chat"
         try:
             agent._get_tools()
             tool = agent.web_use_tool
             assert tool is not None
             assert tool._headless is True
             assert tool._ephemeral is True
+            assert tool.set_browser_flags("--lang=de").endswith("belongs to no chat.")
             assert tool.user_data_dir is None, "ephemeral profile created before any launch"
         finally:
             if agent.web_use_tool is not None:
@@ -518,12 +521,17 @@ class TestSubagentBrowserPolicy:
         from kiss.agents.sorcar.chat_sorcar_agent import ChatSorcarAgent
 
         agent = ChatSorcarAgent("toplevel-browser-policy-test")
+        agent._chat_id = "toplevel-policy-chat"
         try:
             agent._get_tools()
             tool = agent.web_use_tool
             assert tool is not None
             assert tool._headless is True
             assert tool._ephemeral is False
+            # The chat's switches are kept under the chat's id.
+            assert "--lang=de" in tool.set_browser_flags("--lang=de")
+            assert (kiss_home() / "browser_flags/toplevel-policy-chat/flags").is_file()
+            tool.set_browser_flags("")
         finally:
             if agent.web_use_tool is not None:
                 agent.web_use_tool.close()
