@@ -84,6 +84,7 @@ class MirroredTab:
         session: MirrorSession,
         url: str,
         title: str,
+        browser: str,
         emit: Callable[[dict[str, Any], str], None],
         on_detached: Callable[[MirroredTab, str], None],
         quality: int,
@@ -97,6 +98,7 @@ class MirroredTab:
             session: The DevTools protocol of the tab.
             url: The page the tab shows, until the session says.
             title: The page's title, until the session says.
+            browser: How the tab's bar names its browser.
             emit: Sends an event to one connection (its id) or, given
                 ``""``, to every client.
             on_detached: Called with this tab and the reason when the
@@ -111,6 +113,7 @@ class MirroredTab:
         self.key = key
         self.url = url
         self.title = title
+        self.browser = browser
         self.can_go_back = False
         self.can_go_forward = False
         self._session = session
