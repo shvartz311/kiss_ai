@@ -63,10 +63,13 @@ from kiss.core.processes import (
     SIGKILL,
     end_pinned_descendants,
     exited_unreaped,
+    kill_process_group,
     kill_process_tree,
     pin_process,
+    popen_process_group,
     signal_unreaped_child,
     start_process_group,
+    terminate_process_group,
     unpin_process,
 )
 from kiss.core.processes import pid_alive as _pid_alive
@@ -1463,6 +1466,71 @@ def _install_chromium(
         raise RuntimeError(f"{' '.join(command)} exited with status {installer.returncode}")
 
 
+# Chromium switches a chat cannot set (set_browser_flags): the tool sets them itself.
+_RESERVED_FLAGS = ("--remote-debugging-", "--user-data-dir", "--headless")
+# Longest wait for a chat's own Chromium to say where its DevTools listen.
+_CHAT_CHROMIUM_START_SECS = 30.0
+# The chats' own Chromiums this process started, by profile directory:
+# ended through their ``Popen``, which reaps them too.  Started, ended
+# and reaped one at a time, under the lock.
+_CHAT_CHROMIUMS: dict[str, subprocess.Popen[Any]] = {}
+# The tools of this process on a chat's own Chromium (their ids), by
+# profile directory: a task's end leaves one another tool still uses.
+_CHAT_CHROMIUM_USERS: dict[str, set[int]] = {}
+_CHAT_CHROMIUMS_LOCK = threading.Lock()
+
+
+def _leave_chat_chromium(profile: str, tool: int) -> None:
+    """Record that *tool* is done with the Chromium of the chat's *profile*."""
+    with _CHAT_CHROMIUMS_LOCK:
+        users = _CHAT_CHROMIUM_USERS.pop(profile, set()) - {tool}
+        if users:
+            _CHAT_CHROMIUM_USERS[profile] = users
+
+
+def _has_argument(pid: int, argument: str) -> bool:
+    """Whether process *pid* was started with *argument* on its command line.
+
+    Exact on Linux, where ``/proc`` keeps the arguments apart (a
+    process that has exited has none).  Elsewhere they are read as
+    ``ps`` joins them: *argument* followed by the next switch or the end.
+    """
+    if sys.platform != "linux":  # pragma: no cover — the tests run on Linux
+        joined = _process_identity(pid) or ""
+        return re.search(re.escape(argument) + r"(\s+--|$)", joined) is not None
+    try:
+        arguments = Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace")
+    except OSError:  # pragma: no cover — it ended between the caller's look at it and this one
+        return False
+    return argument in arguments.split("\0")
+
+
+def _reap_chat_chromium(profile: str, started: subprocess.Popen[Any], prefix: str) -> None:
+    """Reap a chat's own Chromium once it has exited by itself; runs on a thread of its own.
+
+    One that the user is shown outlives the tool that started it, so no
+    tool call is there to reap it when it crashes.  The exit is waited
+    for without reaping, so that the pid is still the child's when what
+    is left of its group is ended (:func:`terminate_process_group`).
+    Its Browser tabs (mirror keys starting with *prefix*) close with
+    it, in the hold of the lock: the tabs of the next one, which starts
+    under that lock, are not among them.  No tool is on it any more.
+    A Chromium a tool has ended is out of the registry and reaped
+    there.
+    """
+    if IS_WINDOWS:  # pragma: no cover — Windows-only branch: no zombies, no waitid
+        started.wait()
+    else:
+        with suppress(ChildProcessError):  # the tool that ended it reaped it
+            os.waitid(os.P_PID, started.pid, os.WEXITED | os.WNOWAIT)
+    with _CHAT_CHROMIUMS_LOCK:
+        if _CHAT_CHROMIUMS.get(profile) is started:
+            del _CHAT_CHROMIUMS[profile]
+            _CHAT_CHROMIUM_USERS.pop(profile, None)
+            terminate_process_group(started)
+            tab_mirror.unmirror_all(prefix)
+
+
 def _read_lock_pid(profile_dir: str) -> int | None:
     """Return the PID recorded in a profile's ``SingletonLock`` symlink.
 
@@ -1728,8 +1796,18 @@ class WebUseTool:
         ephemeral: bool = False,
         live_browser: Any = None,
         scratch_dir: str | None = None,
+        chat_id: str = "",
     ) -> None:
         self._live_browser = live_browser
+        # Where the chat keeps its Chromium switches (set_browser_flags):
+        # ``flags`` (one a line), ``shown`` (there while its own Chromium is
+        # shown in Browser tabs) and that Chromium's ``profile``.  None for
+        # a tool of no chat.
+        self._flags_dir = (
+            kiss_home() / "browser_flags" / chat_id if re.fullmatch(r"[\w-]+", chat_id) else None
+        )
+        # The DevTools endpoint of the chat's own Chromium, once started or found.
+        self._chat_cdp_url: str | None = None
         # The task's scratch dir (a sub-agent's private folder, deleted
         # when the sub-agent ends): where the files the tool names itself
         # go.  Without one they go to the agents' temp directory.
@@ -1922,15 +2000,36 @@ class WebUseTool:
             except Exception:  # noqa: BLE001 - the page closed under us
                 logger.debug("Exception caught", exc_info=True)
         self._observe_page(page)
-        if self._attached_url is not None:
+        if self._attached_url is not None and not self._chat_chromium_hidden():
             self._mirror_page(page, self._attached_url)
+
+    def _mirror_key(self, target_id: str) -> tuple[str, str]:
+        """Return the mirror key of a tab of the attached browser and how its bar names the browser.
+
+        A tab of the chat's own Chromium is named for the chat, not for
+        this tool: the next task's tool finds its Browser tab under the
+        same key.
+        """
+        if self._on_chat_chromium():
+            assert self._flags_dir is not None
+            return (
+                self._chat_mirror_prefix() + target_id,
+                f"Chromium of chat {self._flags_dir.name[:8]}",
+            )
+        return f"attach_to_chrome:{id(self):x}:{target_id}", ""
+
+    def _chat_mirror_prefix(self) -> str:
+        """What the keys of the Browser tabs of the chat's own Chromium start with."""
+        assert self._flags_dir is not None
+        return f"chat_chromium:{self._flags_dir.name}:"
 
     def _mirror_page(self, page: Any, cdp_url: str) -> None:
         """Show *page*, a tab of the Chrome attached at *cdp_url*, as a Browser tab.
 
         On every KISS surface (:mod:`kiss.agents.sorcar.tab_mirror`),
         until the tab closes or the tool lets go of that Chrome
-        (:meth:`_unmirror_tabs`).  The key names the tab and this tool:
+        (:meth:`_unmirror_tabs`).  The key names the tab and this tool
+        (:meth:`_mirror_key`):
         of two tools attached to one Chrome, each has its Browser tabs,
         which end with its own attachment.  Best effort: a tab that
         does not say what it is (it closed, the browser does not
@@ -1945,12 +2044,12 @@ class WebUseTool:
             logger.debug("Exception caught", exc_info=True)
             return
         info = reply["targetInfo"]
-        key = f"attach_to_chrome:{id(self):x}:{info['targetId']}"
+        key, browser = self._mirror_key(info["targetId"])
         if self._mirrored.get(key) is not page:
             self._mirrored[key] = page
             page.once("close", partial(self._on_mirrored_page_closed, key))
         session = _DevToolsTab(cdp_url, info["targetId"])
-        tab_mirror.mirror(key, session, info["url"], info["title"])
+        tab_mirror.mirror(key, session, info["url"], info["title"], browser)
 
     def _on_mirrored_page_closed(self, key: str, page: Any) -> None:
         """A tab shown as a Browser tab closed in its Chrome: the Browser tab closes with it."""
@@ -1969,6 +2068,258 @@ class WebUseTool:
         self._mirrored = {key: page for key, page in mirrored.items() if page is keep}
         for key in mirrored.keys() - self._mirrored.keys():
             tab_mirror.unmirror(key)
+
+    def _on_chat_chromium(self) -> bool:
+        """Whether the browser the tool is attached to is the chat's own Chromium."""
+        return self._attached_url is not None and self._attached_url == self._chat_cdp_url
+
+    def _chat_chromium_shown(self) -> bool:
+        """Whether the chat's own Chromium is to be shown in Browser tabs (``show_browser``)."""
+        return self._flags_dir is not None and (self._flags_dir / "shown").exists()
+
+    def _chat_flags(self) -> list[str]:
+        """The chat's Chromium switches as its ``flags`` file has them now; none without a chat."""
+        if self._flags_dir is None:
+            return []
+        try:
+            return (self._flags_dir / "flags").read_text().splitlines()
+        except FileNotFoundError:
+            return []
+
+    def _chat_chromium_seen(self) -> bool:
+        """Whether the chat's own Chromium is shown and a tab of it may have a Browser tab now.
+
+        It has none once the user closed them all, or after the daemon
+        that showed them ended.  A service that does not answer counts
+        as one that shows it: a Chromium the user may be watching is
+        not ended.
+        """
+        return (
+            self._chat_chromium_shown()
+            and tab_mirror.mirrored(self._chat_mirror_prefix()) != []
+        )
+
+    def _chat_chromium_hidden(self) -> bool:
+        """Whether the tool is on the chat's own Chromium and nobody is shown its tabs."""
+        return self._on_chat_chromium() and not self._chat_chromium_shown()
+
+    def _chat_chromium_left(self) -> tuple[int | None, bool]:
+        """Return ``(pid, running)`` of a Chromium on the chat's profile, whoever started it.
+
+        The pid is the one the profile's lock names, and it counts as
+        running only while that process is a browser on this profile
+        (its command line names this very profile): a pid that a crashed
+        Chromium left in the lock and a stranger has since been given
+        is neither waited for nor signalled.  Windows' lock names no
+        pid (:func:`_profile_lock_state`).
+        """
+        assert self._flags_dir is not None
+        profile = str(self._flags_dir / "profile")
+        pid, in_use = _profile_lock_state(profile)
+        if pid is None:
+            return None, in_use
+        return pid, in_use and _has_argument(pid, f"--user-data-dir={profile}")
+
+    def _end_left_chat_chromium(self) -> bool:
+        """End a Chromium an earlier daemon process left on the chat's profile; under the lock.
+
+        It is no child of this process, which would not notice its
+        exit: it is not used.  What it kept in the profile (cookies,
+        logins) is there for the next one.
+
+        Returns:
+            Whether one runs there that cannot be ended from here
+            (Windows, whose lock names no pid): that one is used.
+        """
+        pid, running = self._chat_chromium_left()
+        if pid is None:
+            return running
+        if running:
+            with suppress(ProcessLookupError):
+                kill_process_group(pid, SIGKILL)
+            # Until it is no browser on this profile any more: gone, or
+            # exited and not yet reaped by whoever inherited it.
+            deadline = time.monotonic() + _CHAT_CHROMIUM_START_SECS
+            while self._chat_chromium_left()[1] and time.monotonic() < deadline:
+                time.sleep(0.1)
+        return False
+
+    def _join_chat_chromium(self, profile: Path, executable: str) -> bool:
+        """Put the tool among the users of the chat's own Chromium on *profile*, started if need be.
+
+        One step for a task's Stop (run it through
+        :func:`~kiss.core.tool_interrupt.call_without_injection`) and
+        for other tools of the chat: the end of a task finds this tool
+        on the Chromium or does not find the Chromium, and a child that
+        was started is in the registry, where the tool that ends it
+        finds it, and has a thread that reaps it if it exits by itself.
+        Browser tabs left by one that died unseen close first: the new
+        one's tabs are new.  The switches are read under the lock they
+        are written under, and a tool is a user only of a Chromium that
+        was there or did start.
+
+        Returns:
+            False when the chat has no switches any more (another tool
+            removed them meanwhile): there is no Chromium of its own.
+        """
+        with _CHAT_CHROMIUMS_LOCK:
+            switches = self._chat_flags()
+            if not switches:
+                return False
+            if str(profile) not in _CHAT_CHROMIUMS and not self._end_left_chat_chromium():
+                self._spawn_chat_chromium(profile, executable, switches)
+            _CHAT_CHROMIUM_USERS.setdefault(str(profile), set()).add(id(self))
+            return True
+
+    def _spawn_chat_chromium(self, profile: Path, executable: str, switches: list[str]) -> None:
+        """Start the chat's Chromium on *profile* and a thread that reaps it; under the lock."""
+        tab_mirror.unmirror_all(self._chat_mirror_prefix())
+        profile.mkdir(parents=True, exist_ok=True)
+        self._clean_singleton_locks(str(profile))
+        (profile / "DevToolsActivePort").unlink(missing_ok=True)
+        command = [
+            executable,
+            "--headless=new",
+            "--no-sandbox",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-breakpad",
+            "--noerrdialogs",
+            "--disable-dev-shm-usage",
+            f"--window-size={self.viewport[0]},{self.viewport[1]}",
+            "--remote-debugging-port=0",
+            f"--user-data-dir={profile}",
+            *switches,
+            "about:blank",
+        ]
+        started = _CHAT_CHROMIUMS[str(profile)] = popen_process_group(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        threading.Thread(
+            target=_reap_chat_chromium,
+            args=(str(profile), started, self._chat_mirror_prefix()),
+            daemon=True,
+        ).start()
+
+    def _start_chat_chromium(self) -> str | None:
+        """Start the chat's own Chromium with the chat's switches, unless it runs.
+
+        A process of its own that outlives this tool, so that a page
+        shown in a Browser tab stays there after the task, as a page of
+        the daemon's browser does.  It has no window (the new headless
+        mode, where every tab is drawn), keeps its profile in the chat's
+        folder and listens for DevTools on a port it picks.
+
+        Returns:
+            Its DevTools endpoint; None when the chat has no switches
+            any more, and so no Chromium of its own.
+
+        Raises:
+            RuntimeError: It did not say where it listens in time.
+        """
+        assert self._flags_dir is not None
+        profile = self._flags_dir / "profile"
+        port_file = profile / "DevToolsActivePort"
+        executable = self._ensure_playwright().chromium.executable_path
+        if not os.path.exists(executable):  # pragma: no cover – Chromium pre-installed in CI
+            logger.info("Playwright Chromium not found, installing...")
+            _install_chromium()
+        if not call_without_injection(self._join_chat_chromium, profile, executable):
+            return None
+        deadline = time.monotonic() + _CHAT_CHROMIUM_START_SECS
+        while time.monotonic() < deadline:
+            with suppress(OSError, IndexError):  # not written yet
+                return f"http://127.0.0.1:{port_file.read_text().split()[0]}"
+            time.sleep(0.1)
+        raise RuntimeError(f"The chat's Chromium did not start: {port_file} was not written")
+
+    def _unmirror_chat_chromium(self) -> None:
+        """Close the Browser tab of every tab of the chat's own Chromium; its tabs stay open.
+
+        Whichever task of the chat showed them, and whether or not that
+        Chromium still runs: the Browser tab service knows them by
+        their keys.
+        """
+        if self._on_chat_chromium():
+            self._mirrored = {}
+        tab_mirror.unmirror_all(self._chat_mirror_prefix())
+
+    def _end_chat_chromium_locked(self, last_only: bool, switches: list[str] | None) -> bool:
+        """End the process of the chat's own Chromium and close its Browser tabs; see the caller.
+
+        One step under the lock: a tool that joins meanwhile is on it
+        before the users are looked at, or starts another after it and
+        its Browser tabs are gone, with the switches written here.  They
+        are written after the end: a daemon that dies in between leaves
+        the old switches and no Chromium, never a Chromium without any.
+        """
+        assert self._flags_dir is not None
+        profile = str(self._flags_dir / "profile")
+        with _CHAT_CHROMIUMS_LOCK:
+            users = _CHAT_CHROMIUM_USERS.pop(profile, set()) - {id(self)}
+            if last_only and users:
+                _CHAT_CHROMIUM_USERS[profile] = users
+                return False
+            started = _CHAT_CHROMIUMS.pop(profile, None)
+            if started is not None:
+                terminate_process_group(started)
+            else:
+                self._end_left_chat_chromium()
+            tab_mirror.unmirror_all(self._chat_mirror_prefix())
+            if switches:
+                self._flags_dir.mkdir(parents=True, exist_ok=True)
+                (self._flags_dir / "flags").write_text("\n".join(switches) + "\n")
+            elif switches is not None:
+                (self._flags_dir / "flags").unlink(missing_ok=True)
+        return True
+
+    def _end_chat_chromium(
+        self, last_only: bool = False, switches: list[str] | None = None
+    ) -> bool:
+        """End the chat's own Chromium if it runs, and close its tabs' Browser tabs.
+
+        Args:
+            last_only: Leave it to the other tools of this process that
+                are on it, if there are any: a task's end ends only
+                what no other task is using.
+            switches: The switches the chat has from here on (empty:
+                none), written in the same step; None leaves them.
+
+        Returns:
+            Whether it was ended (or none ran); false when it was left
+            to another tool.
+        """
+        if not call_without_injection(self._end_chat_chromium_locked, last_only, switches):
+            return False
+        self._chat_cdp_url = None
+        return True
+
+    def _attach_chat_chromium(self) -> bool:
+        """Put the tool on the chat's own Chromium, started if need be.
+
+        One that has no tab left, or does not answer, is ended and
+        started again, once.
+
+        Returns:
+            False when the chat has no switches any more: its browser
+            is the built-in one again.
+
+        Raises:
+            RuntimeError: Neither could be attached to.
+        """
+        result = ""
+        for _ in range(2):
+            self._chat_cdp_url = self._start_chat_chromium()
+            if self._chat_cdp_url is None:
+                return False
+            result = self.attach_to_chrome(self._chat_cdp_url)
+            if not result.startswith("Error attaching to Chrome at "):
+                return True
+            self._end_chat_chromium()
+        raise RuntimeError(result)
 
     def _observe_page(self, page: Any) -> None:
         """Attach network capture to *page* once, for the DevTools tools.
@@ -2737,7 +3088,7 @@ class WebUseTool:
             if pages:
                 self._adopt_page(pages[-1])
                 return
-        if self._attached_url is not None:
+        if self._attached_url is not None and not self._on_chat_chromium():
             # The driven tab's renderer crashed (only the page was dropped;
             # the connection and the user's other tabs are fine), or the
             # user's own browser exited or the connection dropped:
@@ -2760,6 +3111,9 @@ class WebUseTool:
         atexit.unregister(self.close)
         atexit.register(self.close)
         self._close_browser_only()
+        if self._chat_flags() and self._attach_chat_chromium():
+            # The chat has switches of its own: its browser is its own Chromium.
+            return
 
         # A launch that shows no window never raises one, so there is no
         # focus to save and restore.
@@ -4075,7 +4429,9 @@ class WebUseTool:
 
     def _user_sees_page(self) -> bool:
         """Whether the user can see the page: the Browser tab, a window, their own Chrome."""
-        return self._live or not self._headless or self._attached_url is not None
+        if self._attached_url is not None:
+            return not self._on_chat_chromium() or self._chat_chromium_seen()
+        return self._live or not self._headless
 
     def _aria_snapshot(self, timeout_ms: int) -> str:
         """Playwright's ``mode="ai"`` ARIA snapshot of the current page, as a bounded page read.
@@ -5113,7 +5469,22 @@ class WebUseTool:
 
         Returns:
             "Browser closed." (always, even if nothing was open)."""
+        seen = self._chat_chromium_seen()
+        if seen and self._on_chat_chromium():
+            # The chat's own Chromium stays with its Browser tabs, for the
+            # user and for the chat's next task.
+            self._mirrored = {}
         self._close_browser_only(keep_live_tab=True)
+        if self._flags_dir is not None and self._chat_flags() and not seen:
+            # Nobody sees it (it was hidden, or the user closed its Browser
+            # tabs): unless another tool is on it, it ends, and the chat's
+            # next task starts one, hidden.
+            if self._end_chat_chromium(last_only=True):
+                (self._flags_dir / "shown").unlink(missing_ok=True)
+        elif self._flags_dir is not None:
+            call_without_injection(
+                _leave_chat_chromium, str(self._flags_dir / "profile"), id(self)
+            )
         self._stranded_session = self._parked_session = None
         if self._playwright:
             _stop_playwright(self._playwright)
@@ -5139,9 +5510,120 @@ class WebUseTool:
         # (_take_handoff_tab): the browser that relaunches gets it back.
         handoff = self._handoff
         self._close_browser_only()
+        if self._chat_flags():
+            self._end_chat_chromium()
         if not handoff:
             self._stranded_session = None
         return "Browser closed. It will relaunch automatically on the next web tool call."
+
+    def set_browser_flags(self, flags: str = "") -> str:
+        """Give this chat's browser extra Chromium command-line switches.
+
+        For a page that needs a browser started in a particular way,
+        e.g. ``--host-resolver-rules=MAP localhost:3000 127.0.0.1:3001``
+        to reach this chat's own copy of a web app under the address
+        the app insists on. The switches are kept for the chat: its
+        later tasks browse with them too, until they are set again.
+
+        While switches are set the chat browses in a Chromium of its
+        own, apart from every other chat's, with its own logins (sign
+        in again there). show_browser() shows that Chromium in a Browser
+        tab, where it stays after the task; hidden, it ends with the
+        task. Setting other switches closes it and its Browser tabs; the
+        next web tool call starts it again. A sub-agent's browser has no
+        chat and takes no switches.
+
+        Args:
+            flags: One switch a line, each as on Chromium's command line
+                (``--name`` or ``--name=value``, the value not quoted).
+                Empty removes the chat's switches.
+
+        Returns:
+            What the chat's browser now starts with, or
+            "Error setting the browser flags: <message>" on failure."""
+        if self._flags_dir is None:
+            return "Error setting the browser flags: this browser belongs to no chat."
+        switches = [line.strip() for line in flags.splitlines() if line.strip()]
+        for switch in switches:
+            if not switch.startswith("--") or switch.startswith(_RESERVED_FLAGS):
+                return (
+                    f"Error setting the browser flags: {switch!r} is not a switch a chat can "
+                    f"set (one '--name[=value]' a line, none of {', '.join(_RESERVED_FLAGS)})."
+                )
+        current = self._chat_flags()
+        if switches == current:
+            return "The browser flags are unchanged."
+        self._close_browser_only()
+        self._live, self._handoff = False, None
+        self._stranded_session = self._parked_session = None
+        (self._flags_dir / "shown").unlink(missing_ok=True)
+        # One step for a Stop and for the chat's other tools: no Chromium
+        # with the old switches outlives it, none starts without any.
+        self._end_chat_chromium(switches=switches)
+        if not switches:
+            return "The browser flags are removed: the built-in Chromium is used again."
+        return (
+            "The chat's browser now starts with: " + " ".join(switches) + ". It is a Chromium "
+            "of the chat's own, started on the next web tool call; show_browser() shows it."
+        )
+
+    def _show_chat_chromium(self, visible: bool) -> str:
+        """Show the chat's own Chromium in Browser tabs, or stop showing it.
+
+        Its pages stay as they are: nothing is carried anywhere, the
+        Browser tabs are views of that Chromium's tabs, one for each
+        tab it has.  Either way a browser the tool is on otherwise (the
+        user's Chrome, a hand-off tab) is left for it.
+
+        Args:
+            visible: Whether the user is to see it.
+
+        Returns:
+            What :meth:`show_browser` reports.
+        """
+        assert self._flags_dir is not None
+        if visible and not tab_mirror.mirroring():
+            (self._flags_dir / "shown").unlink(missing_ok=True)
+            return (
+                "Error making the browser visible: a browser with flags is shown in a "
+                "Browser tab, which needs the KISS daemon."
+            )
+        seen = self._chat_chromium_seen()
+        on_it = self._on_chat_chromium() and self._is_alive()
+        if on_it and (seen if visible else not self._chat_chromium_shown()):
+            return f"Browser is already {'visible' if visible else 'headless'}."
+        if not self._on_chat_chromium():
+            self._close_browser_only()
+            self._live, self._handoff = False, None
+        if not (visible and seen):
+            # Its Browser tabs close.  Shown again after the user closed
+            # them all, each tab may have one again.
+            self._unmirror_chat_chromium()
+        if not visible:
+            (self._flags_dir / "shown").unlink(missing_ok=True)
+            return "Browser is now headless."
+        (self._flags_dir / "shown").touch()
+        err = self._try_ensure_browser("making the browser visible")
+        if err is None and not self._on_chat_chromium():
+            err = (
+                "Error making the browser visible: the chat's browser flags were removed "
+                "meanwhile."
+            )
+        if err is not None:
+            # Nothing is shown: what runs of it is hidden, and ends with the tool.
+            (self._flags_dir / "shown").unlink(missing_ok=True)
+            return err
+        assert self._chat_cdp_url is not None and self._context is not None
+        for page in self._context.pages:
+            if not page.is_closed() and not _is_browser_ui(page):
+                self._mirror_page(page, self._chat_cdp_url)
+        if tab_mirror.mirrored(self._chat_mirror_prefix()) == []:
+            (self._flags_dir / "shown").unlink(missing_ok=True)
+            return (
+                "Error making the browser visible: no tab of the chat's Chromium could be "
+                "shown in a Browser tab."
+            )
+        return "Browser is now visible in the Browser tab."
 
     def show_browser(self, visible: bool = True) -> str:
         """Show the page to the user, live, in a Browser tab on every KISS surface.
@@ -5160,6 +5642,10 @@ class WebUseTool:
         visible=False when the human part is done: the tab closes and
         browsing continues headless with the cookies carried back.
 
+        A chat with browser flags (set_browser_flags) has a Chromium of
+        its own instead: its tabs are shown where they are, nothing is
+        carried, and visible=False only closes their Browser tabs.
+
         A Browser tab you were put on by go_to_url (a sign-in page that
         was opened for the user) is the exception: visible=False closes
         that tab and carries nothing. Its page is not opened again
@@ -5176,6 +5662,8 @@ class WebUseTool:
             headless." when no page was open or the tab you left was one
             go_to_url put you on, or
             "Error <doing something>: <message>" on failure."""
+        if self._chat_flags():
+            return self._show_chat_chromium(visible)
         state = "visible" if visible else "headless"
         alive = self._is_alive()
         shown = self._live or not self._headless
@@ -5426,7 +5914,7 @@ class WebUseTool:
             List of callables: go_to_url, click, type_text, press_key, scroll, screenshot,
             get_page_content, evaluate_script, list_console_messages,
             list_network_requests, wait_for, attach_to_chrome, use_my_chrome,
-            show_browser, close_browser. Does not include close."""
+            show_browser, set_browser_flags, close_browser. Does not include close."""
         return [
             self.go_to_url,
             self.click,
@@ -5442,5 +5930,6 @@ class WebUseTool:
             self.attach_to_chrome,
             self.use_my_chrome,
             self.show_browser,
+            self.set_browser_flags,
             self.close_browser,
         ]

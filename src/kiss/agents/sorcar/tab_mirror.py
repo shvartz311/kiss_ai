@@ -98,7 +98,14 @@ class MirrorSession(Protocol):
 class TabMirrors(Protocol):
     """What streams mirrored tabs: the daemon's Browser tab service."""
 
-    def mirror(self, key: str, session: MirrorSession, url: str = "", title: str = "") -> None:
+    def mirror(
+        self,
+        key: str,
+        session: MirrorSession,
+        url: str = "",
+        title: str = "",
+        browser: str = "",
+    ) -> None:
         """Show the tab *session* speaks for as a Browser tab on every surface.
 
         Returns at once; the tab is announced like one an agent opens
@@ -112,6 +119,8 @@ class TabMirrors(Protocol):
             session: The DevTools protocol of the tab.
             url: The page the tab shows, for the Browser tab's address.
             title: The page's title.
+            browser: How the Browser tab's bar names the tab's browser;
+                empty for the user's own Chrome.
         """
         ...
 
@@ -121,6 +130,29 @@ class TabMirrors(Protocol):
         Args:
             key: The key given to :meth:`mirror`; one that is not
                 mirrored is ignored.
+        """
+        ...
+
+    def unmirror_all(self, prefix: str) -> None:
+        """Close the Browser tab of every mirror whose key starts with *prefix*.
+
+        As :meth:`unmirror` does for one key: a key with that prefix
+        whose Browser tab the user closed may be shown again.
+
+        Args:
+            prefix: What the keys start with.
+        """
+        ...
+
+    def mirrored(self, prefix: str) -> list[str]:
+        """Return the keys starting with *prefix* that have a Browser tab now.
+
+        After every :meth:`mirror`, :meth:`unmirror` and
+        :meth:`unmirror_all` called before it; a key whose Browser tab
+        the user closed is not among them.
+
+        Args:
+            prefix: What the keys asked for start with.
         """
         ...
 
@@ -161,7 +193,9 @@ def mirroring() -> bool:
     return _mirrors is not None
 
 
-def mirror(key: str, session: MirrorSession, url: str = "", title: str = "") -> None:
+def mirror(
+    key: str, session: MirrorSession, url: str = "", title: str = "", browser: str = ""
+) -> None:
     """Show the tab *session* speaks for as a Browser tab, if a daemon runs here.
 
     Args:
@@ -169,12 +203,14 @@ def mirror(key: str, session: MirrorSession, url: str = "", title: str = "") -> 
         session: The DevTools protocol of the tab.
         url: The page the tab shows.
         title: The page's title.
+        browser: How the Browser tab's bar names the tab's browser;
+            empty for the user's own Chrome.
     """
     mirrors = _mirrors
     if mirrors is None:
         return
     try:
-        mirrors.mirror(key, session, url, title)
+        mirrors.mirror(key, session, url, title, browser)
     except Exception:
         logger.warning("The Browser tab of %s could not be opened", key, exc_info=True)
 
@@ -192,3 +228,38 @@ def unmirror(key: str) -> None:
         mirrors.unmirror(key)
     except Exception:
         logger.warning("The Browser tab of %s could not be closed", key, exc_info=True)
+
+
+def unmirror_all(prefix: str) -> None:
+    """Close the Browser tab of every mirror whose key starts with *prefix*, if there is one.
+
+    Args:
+        prefix: What the keys start with (:meth:`TabMirrors.unmirror_all`).
+    """
+    mirrors = _mirrors
+    if mirrors is None:
+        return
+    try:
+        mirrors.unmirror_all(prefix)
+    except Exception:
+        logger.warning("The Browser tabs of %s could not be closed", prefix, exc_info=True)
+
+
+def mirrored(prefix: str) -> list[str] | None:
+    """Return the keys starting with *prefix* that have a Browser tab now; none without a daemon.
+
+    Args:
+        prefix: What the keys asked for start with.
+
+    Returns:
+        The keys, or ``None`` when the service did not say: not to be
+        read as "no Browser tab".
+    """
+    mirrors = _mirrors
+    if mirrors is None:
+        return []
+    try:
+        return mirrors.mirrored(prefix)
+    except Exception:
+        logger.warning("The Browser tabs of %s could not be listed", prefix, exc_info=True)
+        return None

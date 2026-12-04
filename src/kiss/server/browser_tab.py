@@ -189,9 +189,10 @@ _TEARDOWN_TIMEOUT = 5.0
 # Longest line kept from a browser's own stderr in a launch-failure summary.
 _FAILURE_LINE_LIMIT = 300
 
-# How the bar of a mirrored tab names its browser: the user's own, which
-# the daemon neither launched nor knows the name of.
-_MIRRORED_BROWSER = ResolvedBrowser("Your Chrome", None, False)
+# How the bar of a mirrored tab names its browser unless the tool that
+# mirrors it says: the user's own, which the daemon neither launched nor
+# knows the name of.
+_MIRRORED_BROWSER = "Your Chrome"
 
 _MODIFIER_BITS = {"alt": 1, "ctrl": 2, "meta": 4, "shift": 8}
 _KEY_TEXT = {"Enter": "\r"}
@@ -925,7 +926,12 @@ class BrowserTabService:
         self._submit(self._viewer_gone, conn_id)
 
     def mirror(
-        self, key: str, session: tab_mirror.MirrorSession, url: str = "", title: str = ""
+        self,
+        key: str,
+        session: tab_mirror.MirrorSession,
+        url: str = "",
+        title: str = "",
+        browser: str = "",
     ) -> None:
         """Show a tab of a browser the daemon did not launch as a Browser tab on every surface.
 
@@ -944,9 +950,15 @@ class BrowserTabService:
             session: The DevTools protocol of the tab.
             url: The page the tab shows, for the Browser tab's address.
             title: The page's title.
+            browser: How the tab's bar names its browser; empty for the
+                user's own Chrome.
         """
         try:
-            future = self._run_threadsafe(functools.partial(self._mirror, key, session, url, title))
+            future = self._run_threadsafe(
+                functools.partial(
+                    self._mirror, key, session, url, title, browser or _MIRRORED_BROWSER
+                )
+            )
         except RuntimeError as exc:
             logger.info("browser tab: %s is not mirrored: %s", key, exc)
             return
@@ -961,6 +973,42 @@ class BrowserTabService:
                 mirrored is ignored.
         """
         self._submit(self._unmirror, key)
+
+    def unmirror_all(self, prefix: str) -> None:
+        """Close the Browser tab of every mirror whose key starts with *prefix*.
+
+        The mirrored tabs themselves stay open, and a key with that
+        prefix whose Browser tab the user closed may be shown again.
+
+        Args:
+            prefix: What the keys start with.
+        """
+        self._submit(self._unmirror_all, prefix)
+
+    def mirrored(self, prefix: str) -> list[str]:
+        """Return the keys starting with *prefix* that have a Browser tab now.
+
+        Asked on the private loop, so after every :meth:`mirror`,
+        :meth:`unmirror` and :meth:`unmirror_all` accepted before it.
+        A key whose Browser tab the user closed is not among them.
+
+        Args:
+            prefix: What the keys asked for start with.
+
+        Returns:
+            The keys; none when the loop does not run (nothing was ever
+            shown, or the service is shut down).
+
+        Raises:
+            TimeoutError: The loop did not answer within 5 seconds.
+        """
+        try:
+            asked = self._run_threadsafe(
+                functools.partial(self._mirrored, prefix), timeout=5, start=False
+            )
+        except RuntimeError:
+            return []
+        return _result_in_slices(asked, 5)
 
     def open_events(self) -> list[dict[str, Any]]:
         """Return one unfocused ``openBrowserTab`` event per live, attached tab and per mirror."""
@@ -1685,7 +1733,11 @@ class BrowserTabService:
         honours ``focus`` for a popup while it is showing a browser tab,
         so a popup never yanks a surface out of its chat).
         """
-        browser = _MIRRORED_BROWSER if isinstance(rec, MirroredTab) else self._browser
+        browser = (
+            ResolvedBrowser(rec.browser, None, False)
+            if isinstance(rec, MirroredTab)
+            else self._browser
+        )
         return {
             "type": "openBrowserTab",
             "tab_id": rec.tab_id,
@@ -1820,7 +1872,7 @@ class BrowserTabService:
             return next((tab for tab in self._mirrors.values() if tab.key == key), None)
 
     async def _mirror(
-        self, key: str, session: tab_mirror.MirrorSession, url: str, title: str
+        self, key: str, session: tab_mirror.MirrorSession, url: str, title: str, browser: str
     ) -> None:
         """Announce the mirror of *key* on every surface, focused like an agent's own tab.
 
@@ -1842,6 +1894,7 @@ class BrowserTabService:
                 session,
                 url,
                 title,
+                browser,
                 self._emit,
                 self._on_mirror_detached,
                 _JPEG_QUALITY,
@@ -1850,11 +1903,24 @@ class BrowserTabService:
         logger.info("browser tab: %s mirrors %s (%s)", tab_id, key, url)
         self._emit(self._open_event(mirror, focus=True))
 
+    async def _mirrored(self, prefix: str) -> list[str]:
+        with self._lock:
+            return [tab.key for tab in self._mirrors.values() if tab.key.startswith(prefix)]
+
     async def _unmirror(self, key: str) -> None:
         self._closed_mirrors.discard(key)
         mirror = self._mirror_keyed(key)
         if mirror is not None:
             await self._end_mirror(mirror)
+
+    async def _unmirror_all(self, prefix: str) -> None:
+        self._closed_mirrors = {key for key in self._closed_mirrors if not key.startswith(prefix)}
+        with self._lock:
+            mirrors = [tab for tab in self._mirrors.values() if tab.key.startswith(prefix)]
+        # All of them are closed before the first wait: a query that
+        # follows this request finds none.
+        for detached in [self._end_mirror(mirror) for mirror in mirrors]:
+            await detached
 
     def _on_mirror_detached(self, mirror: MirroredTab, reason: str) -> None:
         """*mirror*'s session has ended on its own: its tab is gone, so the Browser tab closes."""

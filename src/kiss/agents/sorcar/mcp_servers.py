@@ -2335,7 +2335,7 @@ _RESERVED_TOOL_NAMES = frozenset({
     "go_to_url", "click", "type_text", "press_key", "scroll",
     "screenshot", "get_page_content", "evaluate_script", "list_console_messages",
     "list_network_requests", "wait_for", "attach_to_chrome", "use_my_chrome",
-    "show_browser", "close_browser",
+    "show_browser", "set_browser_flags", "close_browser",
     "memory_search", "memory_pull", "memory_read", "memory_write", "memory_list",
     "memory_delete", "memory_refresh",
     "skill", "ask_user_question", "talk", "set_model", "decide",
