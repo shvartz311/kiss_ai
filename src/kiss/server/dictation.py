@@ -89,7 +89,7 @@ import websockets
 from kiss.core import config as config_module
 from kiss.core import model_access
 from kiss.core.models.model import import_provider_module
-from kiss.server import language_id
+from kiss.server import aws_speech, language_id
 from kiss.server.speech import (
     BLOCK_SIZE,
     SAMPLE_RATE,
@@ -211,6 +211,8 @@ def transcribe_english(pcm: bytes) -> dict[str, Any] | None:
     those words in Devanagari (two of 73 English recordings,
     2026-12-18), and a two-word Hindi phrase came back in Devanagari
     under the label ``en`` too.
+    Without an OpenAI key Amazon Transcribe hears it instead
+    (:mod:`kiss.server.aws_speech`), under the same rules.
 
     Args:
         pcm: The utterance as 16 kHz mono s16le PCM, trimmed
@@ -229,6 +231,14 @@ def transcribe_english(pcm: bytes) -> dict[str, Any] | None:
         # A guest of the machine without a key for it: no request is sent,
         # and the audio model, asked as well, says why.
         return None
+    if aws_speech.enabled():
+        try:
+            text, language = aws_speech.transcribe_wav(pcm_to_wav_bytes(pcm))
+        except Exception:
+            logger.warning("Amazon Transcribe request failed", exc_info=True)
+            return None
+        languages = [language] if language else []
+        return _english(text, languages)
     base_url, api_key = _openai_endpoint()
     try:
         openai = import_provider_module("openai")
@@ -257,6 +267,11 @@ def transcribe_english(pcm: bytes) -> dict[str, Any] | None:
     except Exception:
         logger.warning("%s request failed", DICTATION_MODEL, exc_info=True)
         return None
+    return _english(text, languages)
+
+
+def _english(text: str, languages: list[str]) -> dict[str, Any] | None:
+    """Return :func:`transcribe_english`'s answer for *text* heard in *languages*."""
     if not text:
         return {"text": "", "language": None}
     if languages == ["en"] and (_is_latin(text) or _is_mostly_latin(text)):
