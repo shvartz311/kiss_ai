@@ -1,0 +1,88 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-finout"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "ContainerMemoryAbsentMetrics"
+          annotations:
+            description: cadvisor metric is not being scraped for 30 minutes, this indicates that the scrape target, scrape config or actual target is down.
+            runbook: check if the prometheus is up and running
+            summary: container memory metric is absent in the last 30 minutes
+          expr: |-
+            absent(container_memory_working_set_bytes{cluster=~".*"})
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ContainerCPUAbsentMetrics"
+          annotations:
+            description: cadvisor metric is not being scraped for 30 minutes, this indicates that the scrape target, scrape config or actual target is down.
+            runbook: check if the prometheus is up and running
+            summary: container cpu metric is absent in the last 30 minutes
+          expr: |-
+            absent(container_cpu_usage_seconds_total{cluster=~".*"})
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ContainerResourceRequestAbsentMetrics"
+          annotations:
+            description: cadvisor metric is not being scraped for 30 minutes, this indicates that the scrape target, scrape config or actual target is down.
+            runbook: check if the prometheus is up and running
+            summary: container request metric is absent in the last 30 minutes
+          expr: |-
+            absent(kube_pod_container_resource_requests{cluster=~".*"})
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "NodeInfoAbsentMetrics"
+          annotations:
+            description: kube-state-metrics is not being scraped for 30 minutes, this indicates that the scrape target, scrape config or actual target is down.
+            runbook: check if the prometheus and kube-state-metrics is up and running
+            summary: Kubernetes node info metric is absent in the last 30 minutes
+          expr: |-
+            absent(kube_node_info{cluster=~".*"})
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "KubeletVolumeAbsentMetrics"
+          annotations:
+            description: Kubelet is not being scraped for 30 minutes, this indicates that the scrape target, scrape config or actual target is down.
+            runbook: check if the prometheus is up and running
+            summary: Kubernetes disk info metric is absent in the last 30 minutes
+          expr: |-
+            absent(kubelet_volume_stats_capacity_bytes{cluster=~".*"})
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "PVCAbsentMetrics"
+          annotations:
+            description: kube-state-metrics is not being scraped for 30 minutes, this indicates that the scrape target, scrape config or actual target is down.
+            runbook: check if the prometheus and kube-state-metrics is up and running
+            summary: Kubernetes PVC info metric is absent in the last 30 minutes
+          expr: |-
+            absent(kube_persistentvolumeclaim_info{cluster=~".*"})
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

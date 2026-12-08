@@ -1,0 +1,61 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-keda-rules"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "Keda Scaler Errors"
+          annotations:
+            description: Keda scaledObject {{ $labels.scaledObject }} in {{ $labels.namespace }} namespace is experiencing errors with {{ $labels.scaler }} scaler
+            runbook: kubectl describe scaledobjects.keda.sh {{ $labels.scaledObject }} -n {{ $labels.namespace }}
+            summary: Keda Scaler {{ $labels.scaler }} Errors
+          expr: |-
+            sum by (cluster, region, env, scaledObject, scaler, namespace) (irate(keda_metrics_adapter_scaler_errors{cluster=~".*"}[2m])) > 0
+          for: 10m
+          labels:
+            service: DevOps-Notification-Disabled
+            severity: warning
+            team: devops
+        - alert: "KEDASystemicExternalMetricsFailure"
+          annotations:
+            description: More than 10% of KEDA-managed HPAs in cluster {{ $labels.cluster }} have ScalingActive=false for 3 minutes, indicating a systemic external-metrics failure.
+            runbook: Confirm broad FailedGetExternalMetric failures. Inspect KEDA metrics-apiserver logs for gRPC TRANSIENT_FAILURE or timeouts. Verify the keda-operator Service/Endpoints and external.metrics APIService. With change approval, restart only deployment/keda-operator-metrics-apiserver, then verify HPA recovery. Escalate if connectivity does not recover.
+            summary: KEDA external metrics failures are affecting the cluster
+          expr: |-
+            (
+              count by (cluster, region, env) (
+                max by (cluster, region, env, namespace, horizontalpodautoscaler) (
+                  kube_horizontalpodautoscaler_status_condition{
+                    cluster=~".*",
+                    horizontalpodautoscaler=~"keda-hpa-.*",
+                    condition="ScalingActive",
+                    status="false"
+                  } == 1
+                )
+              )
+              /
+              count by (cluster, region, env) (
+                max by (cluster, region, env, namespace, horizontalpodautoscaler) (
+                  kube_horizontalpodautoscaler_status_condition{
+                    cluster=~".*",
+                    horizontalpodautoscaler=~"keda-hpa-.*",
+                    condition="ScalingActive"
+                  }
+                )
+              )
+            ) > 0.10
+          for: 3m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

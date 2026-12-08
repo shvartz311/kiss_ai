@@ -1,0 +1,30 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-ops-jobs"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "CronJob in the ops-jobs namespace has failed"
+          annotations:
+            description: 'The CronJob {{ $labels.job_name }} in the ops-jobs namespace has failed for: {{ $labels.reason }}.'
+            runbook: Run - `kubectl get pods -n ops-jobs -l job-name={{ $labels.job_name }}`, then `kubectl -n ops-jobs logs <pod-name>` for additional details.
+            summary: CronJob {{ $labels.job_name }} failed
+          expr: |-
+            sum(increase(kube_job_status_failed{namespace="ops-jobs", cluster=~".*"}[1d])) by (job_name, region, cluster, reason) > 0
+          for: 1h
+          labels:
+            cluster: test-cluster
+            region: test-region
+            service: DevOps
+            severity: warning
+            team: devops

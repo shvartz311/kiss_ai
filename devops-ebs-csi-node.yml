@@ -1,0 +1,55 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-ebs-csi-node"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "KubeEbsCsiDriverMissingOnNode"
+          annotations:
+            description: Pod '{{ $labels.namespace }}/{{ $labels.pod }}' has waited for its volumes (ContainerCreating or PodInitializing) for more than 5 minutes on node '{{ $labels.node }}' (role '{{ $labels.label_node_kubernetes_io_role }}'), which runs no Ready ebs-csi-node pod, so its EBS volume cannot attach (FailedAttachVolume, CSINode does not contain driver ebs.csi.aws.com).
+            runbook: The role is probably in the node.kubernetes.io/role NotIn deny-list of aws-ebs-csi-driver/values-common.yaml in helm-charts. Remove it there so the ebs-csi-node DaemonSet schedules on that pool, or pin the workload to a pool that runs the driver. Confirm with `kubectl describe pod '{{ $labels.pod }}' -n '{{ $labels.namespace }}'` (events) and `kubectl get csinode '{{ $labels.node }}' -o yaml` (spec.drivers).
+            summary: KubeEbsCsiDriverMissingOnNode
+          expr: |-
+            (
+              max by (cluster, env, region, namespace, pod) (
+                kube_pod_container_status_waiting_reason{cluster=~".*", reason=~"ContainerCreating|PodInitializing"} == 1
+              )
+              and on (cluster, namespace, pod) (
+                max by (cluster, namespace, pod, persistentvolumeclaim) (
+                  kube_pod_spec_volumes_persistentvolumeclaims_info{cluster=~".*"}
+                )
+                and on (cluster, namespace, persistentvolumeclaim) (
+                  label_replace(
+                    max by (cluster, namespace, persistentvolumeclaim, volumename) (kube_persistentvolumeclaim_info{cluster=~".*"}),
+                    "persistentvolume", "$1", "volumename", "(.+)"
+                  )
+                  and on (cluster, persistentvolume)
+                  max by (cluster, persistentvolume) (kube_persistentvolume_info{cluster=~".*", csi_driver="ebs.csi.aws.com"})
+                )
+              )
+            )
+            * on (cluster, namespace, pod) group_left (node)
+              max by (cluster, namespace, pod, node) (kube_pod_info{cluster=~".*", node!=""})
+            * on (cluster, node) group_left (label_node_kubernetes_io_role)
+              max by (cluster, node, label_node_kubernetes_io_role) (kube_node_labels{cluster=~".*"})
+            unless on (cluster, node)
+              max by (cluster, node) (
+                kube_pod_info{cluster=~".*", namespace="kube-system", created_by_kind="DaemonSet", created_by_name="ebs-csi-node"}
+                and on (cluster, namespace, pod)
+                kube_pod_status_ready{cluster=~".*", condition="true"} == 1
+              )
+          for: 5m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

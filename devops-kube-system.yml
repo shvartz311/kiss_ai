@@ -1,0 +1,77 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-kube-system"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "kube-system deployment not fully available for 15 minutes"
+          annotations:
+            available: '{{ $value }}%'
+            description: '{{ $labels.deployment }} in kube-system namespace is not fully available'
+            runbook: kubectl describe deployment {{ $labels.deployment }} -n kube-system
+            summary: kube-system deployment not fully available for 15 minutes
+          expr: "round(\n  sum(\n    kube_deployment_status_replicas_available{namespace=\"kube-system\",cluster=~\".*\"} / \n    kube_deployment_spec_replicas{namespace=\"kube-system\",cluster=~\".*\"}\n  ) by (deployment, region, cluster, env) * 100,\n  0.01\n) < 100"
+          for: 15m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "kube-system daemonset not on all desired nodes for 15 minutes"
+          annotations:
+            available: '{{ $value }}%'
+            description: '{{ $labels.daemonset }} in kube-system namespace is not on all desired nodes'
+            runbook: kubectl describe daemonset {{ $labels.daemonset }} -n kube-system
+            summary: kube-system daemonset not on all desired nodes for 15 minutes
+          expr: |-
+            round(
+              sum(
+                kube_daemonset_status_current_number_scheduled{namespace="kube-system",cluster=~".*"} /
+                kube_daemonset_status_desired_number_scheduled{namespace="kube-system",cluster=~".*"}
+              ) by (daemonset, region, cluster, env) * 100,
+              0.01
+            ) < 100
+          for: 15m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "kube-system statefulset not fully available for 15 minutes"
+          annotations:
+            available: '{{ $value }}%'
+            description: '{{ $labels.statefulset }} in kube-system namespace is not fully available'
+            runbook: kubectl describe statefulset {{ $labels.statefulset }} -n kube-system
+            summary: kube-system statefulset not fully available for 15 minutes
+          expr: |-
+            round(
+              sum(
+                kube_statefulset_status_replicas_available{namespace="kube-system",cluster=~".*"} /
+                kube_statefulset_status_replicas{namespace="kube-system",cluster=~".*"}
+              ) by (statefulset, region, cluster, env) * 100,
+              0.01
+            ) < 100
+          for: 15m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "kube-system pod has container restarts continuously for 15 minutes"
+          annotations:
+            description: The {{ $labels.container }} container has restarted {{ $value }} times in the {{ $labels.pod }} pod in kube-system namespace in the last 5 minutes
+            runbook: kubectl describe pod {{ $labels.pod }} -n kube-system
+            summary: kube-system pod has container restarts continuously for 15 minutes
+          expr: "sum(\n  increase(\n    kube_pod_container_status_restarts_total{namespace=\"kube-system\",cluster=~\".*\"}[5m]\n  )\n) by (cluster, region, pod, container, env) \n\n* on (pod, cluster, region, container, env) group_left(reason)\nkube_pod_container_status_last_terminated_reason{namespace=\"kube-system\",cluster=~\".*\"} > 0"
+          for: 15m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops

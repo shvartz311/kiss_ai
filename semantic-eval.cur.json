@@ -1,0 +1,88 @@
+{
+    "Statement": [
+        {
+            "Action": [
+                "s3:ListBucket"
+            ],
+            "Condition": {
+                "StringLike": {
+                    "s3:prefix": [
+                        "semantic-eval",
+                        "semantic-eval/*",
+                        "funnel",
+                        "funnel/*",
+                        "data-platform",
+                        "data-platform/*"
+                    ]
+                }
+            },
+            "Effect": "Allow",
+            "Resource": "arn:aws:s3:::seamless-lab-data-899810483441",
+            "Sid": "ListPrefixes"
+        },
+        {
+            "Action": [
+                "s3:GetObject",
+                "s3:PutObject"
+            ],
+            "Effect": "Allow",
+            "Resource": "arn:aws:s3:::seamless-lab-data-899810483441/semantic-eval/*",
+            "Sid": "ReadWriteStore"
+        },
+        {
+            "Action": [
+                "kms:Decrypt",
+                "kms:GenerateDataKey"
+            ],
+            "Condition": {
+                "StringEquals": {
+                    "kms:ViaService": "s3.us-west-2.amazonaws.com"
+                }
+            },
+            "Effect": "Allow",
+            "Resource": "arn:aws:kms:us-west-2:899810483441:key/c7b5baef-2364-453b-92b3-d220bc5be803",
+            "Sid": "DataKey"
+        },
+        {
+            "Action": [
+                "bedrock:InvokeModel",
+                "bedrock:InvokeModelWithResponseStream"
+            ],
+            "Effect": "Allow",
+            "Resource": [
+                "arn:aws:bedrock:us-west-2:899810483441:inference-profile/global.anthropic.claude-opus-5-5",
+                "arn:aws:bedrock:*::foundation-model/anthropic.claude-opus-5-5*",
+                "arn:aws:bedrock:us-west-2:899810483441:inference-profile/global.anthropic.claude-sonnet-5-5",
+                "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-5-5*",
+                "arn:aws:bedrock:us-west-2:899810483441:inference-profile/global.anthropic.claude-haiku-5-5",
+                "arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-5-5*",
+                "arn:aws:bedrock:us-west-2:899810483441:inference-profile/us.amazon.nova-pro-v1:0",
+                "arn:aws:bedrock:*::foundation-model/amazon.nova-pro-v1:0*",
+                "arn:aws:bedrock:us-west-2:899810483441:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+                "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0*"
+            ],
+            "Sid": "InvokeModels"
+        },
+        {
+            "Action": [
+                "s3:GetObject"
+            ],
+            "Effect": "Allow",
+            "Resource": [
+                "arn:aws:s3:::seamless-lab-data-899810483441/funnel/*",
+                "arn:aws:s3:::seamless-lab-data-899810483441/data-platform/*"
+            ],
+            "Sid": "ReadDatasets"
+        },
+        {
+            "Action": [
+                "secretsmanager:GetSecretValue",
+                "secretsmanager:DescribeSecret"
+            ],
+            "Effect": "Allow",
+            "Resource": "arn:aws:secretsmanager:us-west-2:899810483441:secret:seamless-lab-eks-us-west-2/sevs-serve/token-5Lyxb6",
+            "Sid": "SevsToken"
+        }
+    ],
+    "Version": "2012-10-17"
+}

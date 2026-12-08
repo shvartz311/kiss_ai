@@ -1,0 +1,70 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-primary-clusters-only-external-dns"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsPrimaryClustersOnly"
+      rules:
+        - alert: "ExternalDNSCantAccessR53"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/external-dns/external-dns
+            description: external-dns cannot connect to Route53 in the last 15 minutes.
+            runbook: kubectl logs -l app.kubernetes.io/name=external-dns -n kube-system
+            summary: ExternalDNSCantAccessR53
+          expr: |-
+            rate(external_dns_registry_errors_total{cluster=~".*"}[5m]) > 0
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ExternalDNSCantAccessK8S"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/external-dns/external-dns
+            description: external-dns cannot access source (Service or Ingress resource).
+            runbook: kubectl logs -l app.kubernetes.io/name=external-dns -n kube-system
+            summary: ExternalDNSCantAccessK8S
+          expr: |-
+            rate(external_dns_source_errors_total{cluster=~".*"}[5m]) > 0
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ExternalDNSAbsent"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/external-dns/external-dns
+            description: external-dns disappeared from Prometheus target discovery.
+            runbook: kubectl get pod -l app.kubernetes.io/name=external-dns -n kube-system
+            summary: ExternalDNSAbsent
+          expr: |-
+            absent(up{job=~".*external-dns.*", cluster=~".*"} == 1)
+          for: 15m
+          labels:
+            cluster: test-cluster
+            region: test-region
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ExternalDNSStale"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/external-dns/external-dns
+            description: ExternalDNS has not synced successfully with Route 53 for more than 15 minutes.
+            runbook: kubectl logs -l app.kubernetes.io/name=external-dns -n kube-system
+            summary: ExternalDNSStale
+          expr: |-
+            time() - external_dns_controller_last_sync_timestamp_seconds{cluster=~".*"} > 900
+          for: 5m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

@@ -1,0 +1,54 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "sre-infra-cronjobs"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "SreInfra"
+      rules:
+        - alert: "CronJobFailed"
+          annotations:
+            description: CronJob {{ $labels.owner_name }} in namespace {{ $labels.namespace }} in cluster {{ $labels.cluster }} has failed at least once in the last 24h.
+            runbook: Find the run with `kubectl -n rundeck get jobs | grep {{ $labels.owner_name }}`, then `kubectl -n rundeck logs job/<job-name>`. Failed pods are garbage-collected, so collect logs promptly.
+            summary: CronJob {{ $labels.owner_name }} has a failed execution
+          expr: |-
+            max by (cluster, namespace, owner_name) (
+              (
+                (kube_job_status_failed{cluster=~".*", namespace="rundeck"} > 0)
+                  and on(cluster, namespace, job_name)
+                  (time() - kube_job_created{cluster=~".*", namespace="rundeck"} < 86400)
+              )
+                * on(cluster, namespace, job_name) group_left(owner_name)
+                max by (cluster, namespace, job_name, owner_name) (
+                  kube_job_owner{cluster=~".*", namespace="rundeck", owner_kind="CronJob"}
+                )
+            )
+          for: 5m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "CronJobNotSucceeding"
+          annotations:
+            description: CronJob {{ $labels.cronjob }} in namespace {{ $labels.namespace }} in cluster {{ $labels.cluster }} has had no successful run for over 9 days and is not suspended.
+            runbook: Check whether runs are being created at all with `kubectl -n rundeck get jobs,cronjob {{ $labels.cronjob }}` and inspect `kubectl -n rundeck describe cronjob {{ $labels.cronjob }}` for scheduling or quota errors.
+            summary: CronJob {{ $labels.cronjob }} has not succeeded in 9 days
+          expr: |-
+            max by (cluster, namespace, cronjob) (
+              (time() - kube_cronjob_status_last_successful_time{cluster=~".*", namespace="rundeck"} > 777600)
+                and on(cluster, namespace, cronjob)
+                (kube_cronjob_spec_suspend{cluster=~".*", namespace="rundeck"} == 0)
+            )
+          for: 30m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre

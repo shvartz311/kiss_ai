@@ -1,0 +1,232 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-primary-clusters-only-aws-rds"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsPrimaryClustersOnly"
+      rules:
+        - alert: "Configuration RDS High CPU Utilization"
+          annotations:
+            description: CPU Utilization > 80% for RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }} for 10min
+            rds_name: '{{$labels.dbinstance_identifier}}'
+            summary: Configuration RDS High CPU Utilization
+          expr: |-
+            sum(aws_rds_cpuutilization_average{dbinstance_identifier=~"configuration|.*configuration-aurora.*",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) > 80
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "RDS FreeDisk space lower than 25GB for Hunting Pipeline"
+          annotations:
+            description: Free Disk Space < 25GB for RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }}
+            summary: RDS FreeDisk space lower than 25GB for Hunting Pipeline
+          expr: |-
+            sum(aws_rds_free_storage_space_average{dbinstance_identifier=~".*hunting-pipeline-.*",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) < 25*1024*1024*1024
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "RDS FreeDisk space lower than 50GB for FN"
+          annotations:
+            description: Free Disk Space < 50GB for RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }}
+            summary: RDS FreeDisk space lower than 50GB for FN
+          expr: |-
+            sum(aws_rds_free_storage_space_average{dbinstance_identifier=~".*fruit-ninja.*",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) < 50*1024*1024*1024
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "RDS FreeDisk space lower than 3GB for Datalore"
+          annotations:
+            description: Free Disk Space < 3GB for RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }}
+            summary: RDS FreeDisk space lower than 3GB for Datalore
+          expr: |-
+            sum(aws_rds_free_storage_space_average{dbinstance_identifier=~".*datalore.*",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) < 3*1024*1024*1024
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "RDS FreeDisk space lower than 10GB for General"
+          annotations:
+            description: Free Disk Space < 10GB for RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }}
+            summary: RDS FreeDisk space lower than 10GB for General
+          expr: |-
+            sum(aws_rds_free_storage_space_average{dbinstance_identifier=~".*general.*",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) < 10*1024*1024*1024
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "RDS FreeDisk space lower than 25GB for Analytics"
+          annotations:
+            description: Free Disk Space < 25GB for RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }}
+            summary: RDS FreeDisk space lower than 25GB for Analytics
+          expr: |-
+            sum(aws_rds_free_storage_space_average{dbinstance_identifier=~".*analytics.*",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) < 25*1024*1024*1024
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "Configuration RDS Freeable Memory lower than 4GB"
+          annotations:
+            description: Freeable Memory < 4GB for RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }}
+            rds_name: '{{$labels.dbinstance_identifier}}'
+            summary: Configuration RDS Freeable Memory lower than 4GB
+          expr: |-
+            sum(aws_rds_freeable_memory_average{dbinstance_identifier=~"configuration|.*configuration-aurora.*",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) < 4*1024*1024*1024
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "Configuration RDS Swap Usage above 1GB"
+          annotations:
+            description: 'Swap Usage > 1GB for RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }}: sessions have outgrown the memory left next to shared_buffers'
+            rds_name: '{{$labels.dbinstance_identifier}}'
+            summary: Configuration RDS Swap Usage above 1GB
+          expr: |-
+            sum(aws_rds_swap_usage_maximum{dbinstance_identifier=~"configuration|.*configuration-aurora.*",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) > 1024*1024*1024
+          for: 5m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "Configuration RDS Free Local Storage lower than 20GB"
+          annotations:
+            description: 'Free Local Storage < 20GB for RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }}: temp files are about to fail with no space left on device'
+            rds_name: '{{$labels.dbinstance_identifier}}'
+            summary: Configuration RDS Free Local Storage lower than 20GB
+          expr: |-
+            sum(aws_rds_free_local_storage_minimum{dbinstance_identifier=~"configuration|.*configuration-aurora.*",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) < 20*1024*1024*1024
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "Configuration RDS Engine Restarted"
+          annotations:
+            description: RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }} restarted in the last 30 minutes
+            rds_name: '{{$labels.dbinstance_identifier}}'
+            summary: Configuration RDS Engine Restarted
+          expr: |-
+            sum(aws_rds_engine_uptime_minimum{dbinstance_identifier=~"configuration|.*configuration-aurora.*",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) < 1800
+          for: 1m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "Configuration RDS DB Connections above 1000"
+          annotations:
+            description: DB Connections > 1000 for RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }}
+            rds_name: '{{$labels.dbinstance_identifier}}'
+            summary: Configuration RDS DB Connections above 1000
+          expr: |-
+            sum(aws_rds_database_connections_average{dbinstance_identifier=~".*configuration-aurora.*",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) > 1000
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "Configuration RDS DB Connections Rate Increase by 25% for over 30m"
+          annotations:
+            description: 'DB Connections Rate Increase by 25% for over 30m: RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }}'
+            rds_name: '{{$labels.dbinstance_identifier}}'
+            summary: Configuration RDS DB Connections Rate Increase by 25% for over 30m
+          expr: |-
+            (
+              (
+                max by (region, cluster, dbinstance_identifier, env) (
+                  aws_rds_database_connections_average{
+                    dbinstance_identifier=~".*configuration-aurora.*",
+                    cluster=~".*"
+                  }
+                )
+                /
+                (
+                  max by (region, cluster, dbinstance_identifier, env) (
+                    max_over_time(
+                      aws_rds_database_connections_average{
+                        dbinstance_identifier=~".*configuration-aurora.*",
+                        cluster=~".*"
+                      }[2h] offset 15m
+                    )
+                  ) > 0
+                )
+              ) - 1
+            ) > 0.25
+            and
+            max by (region, cluster, dbinstance_identifier, env) (
+              aws_rds_database_connections_average{
+                dbinstance_identifier=~".*configuration-aurora.*",
+                cluster=~".*"
+              }
+            ) > 100
+          for: 30m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "RDS Write Latency above than 50ms"
+          annotations:
+            description: Write Latency > 50ms for RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }}
+            rds_name: '{{$labels.dbinstance_identifier}}'
+            summary: RDS Write Latency above than 50ms
+          expr: |-
+            sum(aws_rds_write_latency_average{dbinstance_identifier=~"configuration|.*configuration-aurora.*",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) > 0.050
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "RDS Disk Queue Depth above than 25"
+          annotations:
+            description: Disk Queue Depth > 25 for RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }}
+            rds_name: '{{$labels.dbinstance_identifier}}'
+            summary: RDS Disk Queue Depth above than 25
+          expr: |-
+            sum(aws_rds_disk_queue_depth_average{dbinstance_identifier=~"configuration|.*configuration-aurora.*",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) > 25
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "RDS Burst Balance lower than 20%"
+          annotations:
+            description: Burst Balance < 20% for RDS {{ $labels.dbinstance_identifier }} db in {{ $labels.region }}
+            rds_name: '{{$labels.dbinstance_identifier}}'
+            summary: RDS Burst Balance lower than 20%
+          expr: |-
+            sum(aws_rds_burst_balance_average{dbinstance_identifier!="",cluster=~".*"}) by (region, cluster, dbinstance_identifier, env) < 20
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "RDS High CPU"
+          annotations:
+            description: RDS {{ $labels.dbinstance_identifier }} in {{ $labels.region }} has high CPU utilization
+            summary: RDS High CPU
+          expr: |-
+            sum(aws_rds_cpuutilization_average{dbinstance_identifier!="",dbinstance_identifier!~"configuration|.*configuration-aurora.*",cluster=~".*"}) by (dbinstance_identifier, cluster, region, env) > 80
+            unless on (dbinstance_identifier, cluster)
+            aws_rds_cpuutilization_average{dbinstance_identifier=~".*hunting-pipeline.*",dbinstance_identifier!~".*(staging|replica).*",env="prod",cluster=~".*"}
+          for: 15m
+          labels:
+            alert_category: RDS
+            service: DevOps
+            severity: warning
+            team: devops

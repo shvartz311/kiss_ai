@@ -1,0 +1,375 @@
+{
+    "queryLanguage": "CWLI",
+    "results": [
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:13.000"
+            },
+            {
+                "field": "tin",
+                "value": "118591"
+            },
+            {
+                "field": "tout",
+                "value": "91"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg1OR8xNzk2MjIzODU5MzcxHzI4Mjg4Nzc5NDAwODg3MzkwMh8xMx8xNzk2MjIzODUzMDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:15.000"
+            },
+            {
+                "field": "tin",
+                "value": "17723"
+            },
+            {
+                "field": "tout",
+                "value": "19"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg2NB8xNzk2MjIzODY0ODkzHzI4MjQyOTY3MjExNjY5ODM5MzgfOB8xNzk2MjIzODU1MDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:16.000"
+            },
+            {
+                "field": "tin",
+                "value": "133113"
+            },
+            {
+                "field": "tout",
+                "value": "106"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg2NB8xNzk2MjIzODY0ODkzHzI4MjQyOTY3MjExNjY5ODM5MzgfOR8xNzk2MjIzODU2MDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:19.000"
+            },
+            {
+                "field": "tin",
+                "value": "53012"
+            },
+            {
+                "field": "tout",
+                "value": "85"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg2MR8xNzk2MjIzODYxOTI5HzMxMTA4MTc2NDE3OTc5MTQwNR8xMx8xNzk2MjIzODU5MDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:20.000"
+            },
+            {
+                "field": "tin",
+                "value": "122746"
+            },
+            {
+                "field": "tout",
+                "value": "105"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg2OR8xNzk2MjIzODY5NTYzHzkxNTM2ODMyMDI4NDczODQyODgfMB8xNzk2MjIzODYwMDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:22.000"
+            },
+            {
+                "field": "tin",
+                "value": "77539"
+            },
+            {
+                "field": "tout",
+                "value": "73"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg3NB8xNzk2MjIzODc0ODA2HzU3NzM4MTM5ODAyNTM0NDMzMzAfMB8xNzk2MjIzODYyMDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:24.000"
+            },
+            {
+                "field": "tin",
+                "value": "117612"
+            },
+            {
+                "field": "tout",
+                "value": "108"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg3OB8xNzk2MjIzODc4MTU1HzIyNTkwODc0MDk2NTM2ODc2MTAfMB8xNzk2MjIzODY0MDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:27.000"
+            },
+            {
+                "field": "tin",
+                "value": "58017"
+            },
+            {
+                "field": "tout",
+                "value": "65"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg3OR8xNzk2MjIzODc5NjA4HzE2NzY0OTU1NjQ5MDA2ODcxMjYfNR8xNzk2MjIzODY3MDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:29.000"
+            },
+            {
+                "field": "tin",
+                "value": "42811"
+            },
+            {
+                "field": "tout",
+                "value": "28"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg3NR8xNzk2MjIzODc1Nzc4HzM1MjgyOTg0NTcyNzk1NDkxMTMfOR8xNzk2MjIzODY5MDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:30.000"
+            },
+            {
+                "field": "tin",
+                "value": "60556"
+            },
+            {
+                "field": "tout",
+                "value": "75"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg3OR8xNzk2MjIzODc5MzY4Hzc5OTQyNzc0Nzg3ODAzMTY4ODIfMTMfMTc5NjIyMzg3MDAwMA=="
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:32.000"
+            },
+            {
+                "field": "tin",
+                "value": "93347"
+            },
+            {
+                "field": "tout",
+                "value": "68"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg3OR8xNzk2MjIzODc5NjA4HzE2NzY0OTU1NjQ5MDA2ODcxMjYfMTYfMTc5NjIyMzg3MjAwMA=="
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:34.000"
+            },
+            {
+                "field": "tin",
+                "value": "58967"
+            },
+            {
+                "field": "tout",
+                "value": "72"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg3OR8xNzk2MjIzODc5OTgzHzgyMTg2OTQyMDM3OTU1MzkwMDYfOR8xNzk2MjIzODc0MDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:37.000"
+            },
+            {
+                "field": "tin",
+                "value": "86089"
+            },
+            {
+                "field": "tout",
+                "value": "87"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg4MR8xNzk2MjIzODgxMzE1HzUzNTE3Mzg4OTYzNDEwMzUyMzMfNB8xNzk2MjIzODc3MDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:39.000"
+            },
+            {
+                "field": "tin",
+                "value": "61446"
+            },
+            {
+                "field": "tout",
+                "value": "72"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg5MB8xNzk2MjIzODkwMDMxHzU5NTE4MDIwNTA0NDY2ODY2NzcfMB8xNzk2MjIzODc5MDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:42.000"
+            },
+            {
+                "field": "tin",
+                "value": "93364"
+            },
+            {
+                "field": "tout",
+                "value": "75"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg5MB8xNzk2MjIzODkwMDMxHzU5NTE4MDIwNTA0NDY2ODY2NzcfMR8xNzk2MjIzODgyMDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:44.000"
+            },
+            {
+                "field": "tin",
+                "value": "44387"
+            },
+            {
+                "field": "tout",
+                "value": "45"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg5NR8xNzk2MjIzODk1ODUyHzUzNjAzNjgwMjg1MjIxODIzNjMfNB8xNzk2MjIzODg0MDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:46.000"
+            },
+            {
+                "field": "tin",
+                "value": "104163"
+            },
+            {
+                "field": "tout",
+                "value": "55"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg5OR8xNzk2MjIzODk5OTg1HzIyMDE1NDE2NjM3ODAzNzY3MzgfMB8xNzk2MjIzODg2MDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:49.000"
+            },
+            {
+                "field": "tin",
+                "value": "59871"
+            },
+            {
+                "field": "tout",
+                "value": "64"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg5NB8xNzk2MjIzODk0ODA4HzY2NTIxMTU0NTA3MTQ2NjMyMjcfMh8xNzk2MjIzODg5MDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:51.000"
+            },
+            {
+                "field": "tin",
+                "value": "116648"
+            },
+            {
+                "field": "tout",
+                "value": "52"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg5OB8xNzk2MjIzODk4Nzc0HzUxODY3ODgzMzg5NDg0ODY0OTMfMh8xNzk2MjIzODkxMDAw"
+            }
+        ],
+        [
+            {
+                "field": "t",
+                "value": "2026-12-02 15:04:54.000"
+            },
+            {
+                "field": "tin",
+                "value": "58618"
+            },
+            {
+                "field": "tout",
+                "value": "59"
+            },
+            {
+                "field": "@ptr",
+                "value": "hotstore:ODk5ODEwNDgzNDQxOi9hd3MvYmVkcm9jay9zZWFtbGVzcy1sYWIvaW52b2NhdGlvbnMfMTc5NjIyMzg5OR8xNzk2MjIzODk5MTE1HzMyNDA2NDYyODUxMzM3MTcyMDgfNh8xNzk2MjIzODk0MDAw"
+            }
+        ]
+    ],
+    "statistics": {
+        "recordsMatched": 20.0,
+        "recordsScanned": 27028.0,
+        "estimatedRecordsSkipped": 0.0,
+        "bytesScanned": 17565841.0,
+        "estimatedBytesSkipped": 0.0,
+        "logGroupsScanned": 1.0,
+        "resultCount": 20.0
+    },
+    "status": "Complete"
+}

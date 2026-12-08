@@ -1,0 +1,30 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-ops-only-devops-agent"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsOpsOnly"
+      rules:
+        - alert: "DevopsAgentCircleciTokenRejected"
+          annotations:
+            description: 'CircleCI answered 401 to {{ $value | humanize }} call(s) from devops-agent since its pod started, so Patch has no CircleCI data: incident timelines lose their ci.pipeline events, circleci_inspect, the CircleCI rerun in remediation_tool and cost_inspect circleci_credits fail. The token in CIRCLECI_API_TOKEN was revoked or expired; it is a personal API token and dies when its owner revokes it or leaves CircleCI.'
+            runbook: 'Confirm with `kubectl -n devops-agent logs deploy/devops-agent | grep "CircleCI 401"`; the boot line `CircleCI token accepted (login=<user>)` means the token the pod started with works. Rotate: put a working CircleCI personal API token (circleci.com, User settings, Personal API Tokens, preferably a bot user once one exists) into the `api_token` key of the Secrets Manager secret `hunters-ops-devops-agent-circleci` (account hunters-ops, us-west-2), force the ExternalSecret to pick it up with `kubectl -n devops-agent annotate externalsecret devops-agent-circleci force-sync=$(date +%s) --overwrite`, then `kubectl -n devops-agent rollout restart deploy/devops-agent` (the env is read at pod start). The new pod logs `CircleCI token accepted (login=<user>)` and this alert clears; a `CircleCI 401 in startup_check` line means the new token is bad as well. History and the secret layout: https://cyberhunter.atlassian.net/browse/RND-199353.'
+            summary: CircleCI rejects the devops-agent (Patch) API token
+          expr: |-
+            sum by (cluster, namespace) (
+              devops_agent_circleci_unauthorized_total{cluster=~".*", namespace="devops-agent"}
+            ) > 0
+          for: 1m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

@@ -1,0 +1,49 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-primary-clusters-only-aws-subnets-exporter"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsPrimaryClustersOnly"
+      rules:
+        - alert: "AWS Subnet Exporter does not send metrics"
+          annotations:
+            description: AWS Subnet Exporter has not sent any metrics for last 3 hours
+            runbook: kubectl get -n monitoring cronjob aws-subnet-exporter
+            summary: AWS Subnet Exporter does not send metrics
+          expr: |-
+            min(time() - aws_subnet_last_success_unixtime{ cluster=~".*" }) by (cluster, region, env) > 10799
+          for: 1m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "Subnet has less than 3% addresses available"
+          annotations:
+            available: '{{ $value }}%'
+            description: Subnet {{ $labels.name }} ({{ $labels.id }}) has only {{ $value }}% addresses available. Address this confulence for solution https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/897187907/Fix+low+IPs+on+a+subnet+alert
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1681457153/DevOps+Subnet+has+less+than+3+addresses+available
+            summary: Subnet has less than 3% addresses available
+          expr: |-
+            round(
+              sum(
+                aws_subnet_addresses_available{job=~"aws-subnets-.+",cluster=~".*"} /
+                aws_subnet_addresses_total{job=~"aws-subnets-.+",cluster=~".*"}
+              ) by (id, name, region, env, cluster) * 100,
+              0.01
+            ) <= 3
+          for: 1m
+          labels:
+            category: low_ip_subnet
+            service: DevOps
+            severity: critical
+            subnet_id: https://{{ $labels.region }}.console.aws.amazon.com/vpcconsole/home?region={{ $labels.region }}#SubnetDetails:subnetId={{ $labels.id }}
+            team: devops

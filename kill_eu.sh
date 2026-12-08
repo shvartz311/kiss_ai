@@ -1,0 +1,1 @@
+for p in $(pgrep -f "s10s_run.111509"); do echo "killing $p: $(ps -o args= -p $p | cut -c1-80)"; kill $p; done; sleep 1; pgrep -fa "expose\|s10s_run.111509" || echo "no exposure script running"; ls /home/ubuntu/.config/scout/tls/ | tr "\n" " "; echo; grep -c "host 127.0.0.1" /home/ubuntu/.config/systemd/user/scout-vllm.service

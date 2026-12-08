@@ -1,0 +1,32 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-ops-only-image-updater-history-check"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsOpsOnly"
+      rules:
+        - alert: "ImageUpdaterHistoryCheckFailed"
+          annotations:
+            description: 'A run of the Image Updater direction check failed in the last 24h (a Job in image-updater-history-check). For the slots that run covered nobody compared the updater commits against ECR, so a quiet #alerts-devops says nothing about them. The CronJob keeps going on its own; this alert clears 24h after the failed Job was created.'
+            runbook: 'Find the failed Job with `kubectl -n image-updater-history-check get jobs` and read `kubectl -n image-updater-history-check logs job/<job-name>`. The usual causes are the GitHub App fields or the Slack bot token in the ExternalSecret, and ECR DescribeImages denied for the IRSA role ArgoCDImageUpdater-history-check. Each run covers the last two 15-minute slots, so the next scheduled run catches up on one failed run; after a longer gap, rerun with a wider window: `kubectl -n image-updater-history-check create job image-updater-history-check-rerun-<n> --from=cronjob/image-updater-history-check` after editing CHECK_SLOTS in the Job, or compare the commits of argocd-image-updater-history for the gap by hand.'
+            summary: The Image Updater direction check failed
+          expr: |-
+            max by (cluster, namespace) (
+              (kube_job_status_failed{cluster=~".*", namespace="image-updater-history-check"} > 0)
+                and on(cluster, namespace, job_name)
+                (time() - kube_job_created{cluster=~".*", namespace="image-updater-history-check"} < 86400)
+            )
+          for: 5m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

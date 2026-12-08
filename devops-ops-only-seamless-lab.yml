@@ -1,0 +1,322 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-ops-only-seamless-lab"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsOpsOnly"
+      rules:
+        - alert: "SeamlessLabNoHealthyTarget"
+          annotations:
+            description: 'Target group {{ $labels.dimension_TargetGroup }} behind the Seamless lab NLB in {{ $labels.region }} has had no healthy target for 10 minutes: the name it serves (router.<region>.seamless-lab.internal:18765 for the router group, vllm.<region>.seamless-lab.internal:8000 for the vLLM group) answers nothing. For the vLLM group that is the GPU host gone (capacity block ended, instance stopped, vLLM not serving /health); for the router group both router instances fail /readyz.'
+            runbook: 'Target state: `aws elbv2 describe-target-health --profile seamless-lab --region {{ $labels.region }} --target-group-arn <arn of {{ $labels.dimension_TargetGroup }}>`. vLLM group: find the GPU host (`aws ec2 describe-instances --filters Name=tag:Name,Values=*vm*`), check its state and `curl :8000/health` from a lab VM over SSM; a replacement host registers itself on boot (README, "GPU hosts register themselves"), the handover script is scripts/capacity-block-handover.sh. Router group: `aws autoscaling describe-auto-scaling-groups`, instance refresh or scale the group; the dashboard seamless-lab-wintermute-router-{{ $labels.region }} shows the NLB view. Both runbooks are in terraform/aws/envs/org-hunters/seamless-lab/README.md, "Wintermute Router edge".'
+            summary: 'Seamless lab: {{ $labels.tag_Name }} in {{ $labels.region }} has no healthy target'
+          expr: |-
+            min by (region, tag_Name, dimension_TargetGroup) (
+              aws_networkelb_healthy_host_count_minimum{cluster=~".*", account_id="899810483441", tag_Name="seamless-lab-wintermute-router"}
+              or aws_networkelb_healthy_host_count_minimum{cluster=~".*", account_id="899810483441", tag_Name="seamless-lab-vllm", region!="eu-west-1"}
+            ) < 1
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabUnhealthyTarget"
+          annotations:
+            description: A target of {{ $labels.dimension_TargetGroup }} in {{ $labels.region }} has failed its health check for 20 minutes while the group still has a healthy one, so the name still answers with less behind it. A router instance that cannot reach Bedrock or its upstreams fails /readyz; a vLLM host that is loading a model or has crashed fails /health.
+            runbook: 'Same checks as SeamlessLabNoHealthyTarget for the one target: `aws elbv2 describe-target-health` names it and gives the reason (Target.FailedHealthChecks, Target.Timeout). Router instance (over SSM, as the router user): `journalctl --user -u wintermute-router`. GPU host: vLLM is the process Seamless runs on the host and its log is theirs; `curl -s :8000/health` and `nvidia-smi` say whether the model is up. The group drops a target after 90 s of failures and takes it back when it answers again, so a host that recovers clears this on its own.'
+            summary: 'Seamless lab: {{ $labels.tag_Name }} in {{ $labels.region }} has an unhealthy target'
+          expr: |-
+            max by (region, tag_Name, dimension_TargetGroup) (
+              aws_networkelb_un_healthy_host_count_maximum{cluster=~".*", account_id="899810483441", tag_Name="seamless-lab-wintermute-router"}
+              or aws_networkelb_un_healthy_host_count_maximum{cluster=~".*", account_id="899810483441", tag_Name="seamless-lab-vllm", region!="eu-west-1"}
+            ) > 0
+          for: 20m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabRouterUpstreamErrors"
+          annotations:
+            description: The Wintermute Router in {{ $labels.region }} returned 5 or more 5xx answers inside one 5-minute period (metric filter UpstreamErrors on the request log /seamless-lab/vm/wintermute-router). A 5xx from the router means the upstream (Bedrock, or vLLM behind the vllm name) failed or timed out, or the router has no slot for the route.
+            runbook: 'The request log has one JSON line per completion with `route`, `upstream_model`, `status` and `error`: `aws logs filter-log-events --profile seamless-lab --region {{ $labels.region }} --log-group-name /seamless-lab/vm/wintermute-router --filter-pattern "{ $.status >= 500 }" --start-time $(date -d "-30 min" +%s000)`. Bedrock throttling shows as error throttled; a vLLM route failing shows upstream_model on the vllm name, check SeamlessLabNoHealthyTarget. The bottom row of the dashboard seamless-lab-wintermute-router-{{ $labels.region }} has the 5xx count next to who called.'
+            summary: 'Seamless lab: the router in {{ $labels.region }} answered 5 or more requests with a 5xx'
+          expr: |-
+            sum by (region) (
+              aws_seamlesslab_router_upstream_errors_sum{cluster=~".*", account_id="899810483441"}
+            ) >= 5
+          for: 5m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabVllmQueueBacklog"
+          annotations:
+            description: 'vLLM serving {{ $labels.dimension_model_name }} in {{ $labels.region }} has kept 8 or more requests in its queue (vllm:num_requests_waiting) for 30 minutes: the GPU is saturated and callers see the wait as latency. Expected during a Seamless batch run; a problem if the queue does not drain when the run ends.'
+            runbook: The dashboard seamless-lab-wintermute-router-{{ $labels.region }} shows requests running and waiting, KV cache use and preemptions. Who is sending the load is in the request log by caller. If this is a sustained pattern and not a batch, the answer is a second host under the vllm name or a bigger instance in the next capacity block; raise it with Seamless.
+            summary: 'Seamless lab: vLLM {{ $labels.dimension_model_name }} in {{ $labels.region }} has had 8 or more requests waiting for 30 minutes'
+          expr: |-
+            max by (region, dimension_model_name) (
+              aws_seamlesslab_vllm_num_requests_waiting_maximum{cluster=~".*", account_id="899810483441", dimension_instance_id=""}
+            ) >= 8
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabPipelineStalledJobs"
+          annotations:
+            description: 'The pipeline watchdog in {{ $labels.region }} (Lambda seamless-lab-pipeline-watchdog, every 5 minutes) counts a job as stalled when its state has had no heartbeat for 30 minutes or it finished with its active marker left behind. A stalled job is one that will not complete on its own: a worker died mid-stage, or a stage is wedged.'
+            runbook: 'Job state and markers live in the region data bucket under pipeline/: `aws s3 ls s3://<data bucket>/pipeline/active/ --profile seamless-lab` lists the active job ids, `pipeline/jobs/<job_id>/state.json` has the stages done, the current one and the last heartbeat. Lambda log: /aws/lambda/seamless-lab-pipeline-watchdog. The dashboard seamless-lab-pipeline-{{ $labels.region }} shows queue depth against instances and stage durations. README, "Pipeline workers".'
+            summary: 'Seamless lab: a pipeline job in {{ $labels.region }} has stalled'
+          expr: |-
+            max by (region) (
+              aws_seamlesslab_pipeline_stalled_jobs_maximum{cluster=~".*", account_id="899810483441"}
+            ) > 0
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabPipelineDeadLetters"
+          annotations:
+            description: 'Queue {{ $labels.tag_Name }} in {{ $labels.region }} has messages: a pipeline stage message failed its delivery attempts and was moved aside, so the job it belonged to is missing a stage. Dead letters are kept 14 days.'
+            runbook: 'Read one without consuming it: `aws sqs receive-message --profile seamless-lab --region {{ $labels.region }} --queue-url <url of {{ $labels.tag_Name }}> --visibility-timeout 0 --max-number-of-messages 1`. The body names the job and stage; the worker log for that type is in CloudWatch under the pipeline workers log group. Once the cause is fixed, redrive with `aws sqs start-message-move-task --source-arn <dlq arn>`.'
+            summary: 'Seamless lab: {{ $labels.tag_Name }} in {{ $labels.region }} holds dead letters'
+          expr: |-
+            max by (region, tag_Name) (
+              aws_sqs_approximate_number_of_messages_visible_maximum{cluster=~".*", account_id="899810483441", tag_Name=~"seamless-lab-pipeline-.*-dlq"}
+            ) > 0
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabTargetGroupSilent"
+          annotations:
+            description: 'The ops yace has exported no target health for {{ $labels.tag_Name }} in {{ $labels.region }} for 20 minutes. One group alone: it has had no registered target long enough for CloudWatch to stop listing the metric (a vLLM host terminated at the end of its capacity block and never replaced, a router group scaled to zero), or the group was renamed. All four groups at once: the yace path is broken (yace down, the lab jobs failing to assume seamless-lab-metrics-reader) and none of the SeamlessLab* rules can fire.'
+            runbook: 'One group: `aws elbv2 describe-target-health --profile seamless-lab --region {{ $labels.region }} --target-group-arn <arn of {{ $labels.tag_Name }}>` (no targets registered is the usual answer), then the SeamlessLabNoHealthyTarget runbook. All groups: on ops-eks `kubectl -n monitoring logs deploy -l app.kubernetes.io/name=prometheus-yet-another-cloudwatch-exporter | grep -i -e seamless -e AssumeRole -e AccessDenied` (ArgoCD app yace-exporter-us-west-2-ops); if the role is the problem, `aws iam get-role --role-name seamless-lab-metrics-reader --profile seamless-lab` and the SeamlessLabMetricsReader statement of Yace-Policy in hunters-ops. The job definitions are in helm-charts yace-exporter/values-custom-ops.yaml.'
+            summary: 'Seamless lab: no health data for {{ $labels.tag_Name }} in {{ $labels.region }} for 20 minutes'
+          expr: |-
+            absent(aws_networkelb_healthy_host_count_minimum{cluster=~".*", account_id="899810483441", region="us-west-2", tag_Name="seamless-lab-wintermute-router"})
+              or absent(aws_networkelb_healthy_host_count_minimum{cluster=~".*", account_id="899810483441", region="us-west-2", tag_Name="seamless-lab-vllm"})
+              or absent(aws_networkelb_healthy_host_count_minimum{cluster=~".*", account_id="899810483441", region="eu-west-1", tag_Name="seamless-lab-wintermute-router"})
+              or absent(aws_networkelb_healthy_host_count_minimum{cluster=~".*", account_id="899810483441", region="eu-west-2", tag_Name="seamless-lab-vllm"})
+          for: 20m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabCapacityBlockEndsSoon"
+          annotations:
+            description: GPU capacity reservation {{ $labels.dimension_CapacityReservationId }} ({{ $labels.dimension_InstanceType }}) in {{ $labels.region }} has instances running in it and ends within 48 hours. EC2 terminates them when it ends and the data on their volumes goes with them (on 2026-10-30 the US p5 held the only copy of the model its vLLM serves, on its root volume). Finish or checkpoint what runs there, and if a next block is scheduled, settle who launches into it.
+            runbook: '`scripts/capacity-block-handover.sh {{ $labels.region }} status` (infrastructure repo, profile seamless-lab) lists the reservations with their end, the boxes in them and whether a successor block is scheduled; the gpu-watch log /aws/lambda/seamless-lab-gpu-watch says the same every 15 minutes. Before the end: `... image <instance id> --wait` for a no-reboot image of the box, then `... launch <next cr-id> --from <instance id> --register-vllm` once the next block is active (README "Capacity block handover"). The GPU capacity row of the dashboard seamless-lab-wintermute-router-{{ $labels.region }} shows hours left per reservation; us-east-1 and us-east-2 have no router and no dashboard, there the same numbers are in CloudWatch, namespace SeamlessLab/Capacity, and the launch runs without --register-vllm (no target group to register in).'
+            summary: 'Seamless lab: capacity block {{ $labels.dimension_CapacityReservationId }} in {{ $labels.region }} ends in {{ $value | humanize }} hours with instances in it'
+          expr: |-
+            min by (region, dimension_CapacityReservationId, dimension_InstanceType) (
+              aws_seamlesslab_capacity_hours_to_end_minimum{cluster=~".*", account_id="899810483441"}
+                and on (region, dimension_CapacityReservationId, dimension_InstanceType)
+              aws_seamlesslab_capacity_instances_running_maximum{cluster=~".*", account_id="899810483441"} > 0
+            ) <= 48
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabCapacityBlockEndsToday"
+          annotations:
+            description: GPU capacity reservation {{ $labels.dimension_CapacityReservationId }} ({{ $labels.dimension_InstanceType }}) in {{ $labels.region }} has instances running in it and ends within 6 hours. Whatever runs on those instances, and whatever sits on their volumes without a copy elsewhere, is lost when it does. SeamlessLabCapacityBlockEndsSoon fired for the same block earlier; this is the last call.
+            runbook: 'Same as SeamlessLabCapacityBlockEndsSoon, now: `scripts/capacity-block-handover.sh {{ $labels.region }} image <instance id> --wait` takes the image that survives the instance; `... launch <next cr-id> --from <instance id> --register-vllm` once the next block is active (without --register-vllm in us-east-1 and us-east-2, which have no router). If no next block exists, tell Seamless in #seamless-infra that the box goes away at the end time the status command prints.'
+            summary: 'Seamless lab: capacity block {{ $labels.dimension_CapacityReservationId }} in {{ $labels.region }} ends in {{ $value | humanize }} hours with instances in it'
+          expr: |-
+            min by (region, dimension_CapacityReservationId, dimension_InstanceType) (
+              aws_seamlesslab_capacity_hours_to_end_minimum{cluster=~".*", account_id="899810483441"}
+                and on (region, dimension_CapacityReservationId, dimension_InstanceType)
+              aws_seamlesslab_capacity_instances_running_maximum{cluster=~".*", account_id="899810483441"} > 0
+            ) <= 6
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabCapacityBlockUnused"
+          annotations:
+            description: An active GPU capacity reservation in {{ $labels.region }} has had {{ $value | humanize }} reserved instance(s) with nothing launched into them for an hour (UnusedCapacityInstances from the gpu-watch Lambda). The reservation is paid for either way. A new capacity block that nobody launched into is the usual case.
+            runbook: '`scripts/capacity-block-handover.sh {{ $labels.region }} status` names the reservation and how many instances are free in it; `... launch <cr-id> --from <image or instance id> --register-vllm` launches into it (README "Capacity block handover"; without --register-vllm in us-east-1 and us-east-2, which have no router). A Capacity Block cannot be cancelled once bought, so the only way to stop paying for nothing is to use it; an on-demand capacity reservation can be cancelled with `aws ec2 cancel-capacity-reservation --profile seamless-lab --region {{ $labels.region }} --capacity-reservation-id <cr-id>`. Whether a box should be launched is Seamless''s call; ask in #seamless-infra.'
+            summary: 'Seamless lab: {{ $value | humanize }} reserved GPU instance(s) in {{ $labels.region }} with nothing launched into them for an hour'
+          expr: |-
+            min by (region) (
+              aws_seamlesslab_capacity_unused_capacity_instances_minimum{cluster=~".*", account_id="899810483441"}
+            ) >= 1
+          for: 1h
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabGpuReservationIdle"
+          annotations:
+            description: 'Capacity reservation {{ $labels.dimension_CapacityReservationId }} in {{ $labels.region }} has {{ $value | humanize }} instance(s) with nothing running in them (AvailableInstanceCount of AWS/EC2CapacityReservations). It bills used or not: about 4.53 USD an hour for a g6e.8xlarge of the sevs floor, more for an H100 block. For the sevs floor the pod that belongs there sits on an on-demand node, usually since the last rollout. For a Capacity Block nobody has launched into it.'
+            runbook: 'Sevs floor: `AWS_CLI=aws-me scripts/gpu-floor.sh {{ $labels.region }} status` (terraform/aws/envs/org-hunters/seamless-lab) lists what each reservation holds, `kubectl get nodeclaims -o wide` on the lab cluster shows the on-demand node. To refill, with no eval or load test running: cordon that on-demand node and `kubectl rollout restart` its Deployment; the new pod''s node launches into the reservation. Capacity Block: `scripts/capacity-block-handover.sh {{ $labels.region }} status`, then its launch command (README "Capacity block handover").'
+            summary: 'Seamless lab: capacity reservation {{ $labels.dimension_CapacityReservationId }} in {{ $labels.region }} has {{ $value | humanize }} paid instance(s) free'
+          expr: |-
+            min by (region, dimension_CapacityReservationId) (
+              aws_ec2capacityreservations_available_instance_count_minimum{cluster=~".*", account_id="899810483441"}
+            ) >= 1
+          for: 5m
+          labels:
+            service: DevOps
+            severity: warning
+            team: seamless
+        - alert: "SeamlessLabGpuWatchErrors"
+          annotations:
+            description: 'Lambda {{ $labels.dimension_FunctionName }} in {{ $labels.region }} has reported errors on its runs for 30 minutes (two or three runs of its 15-minute schedule in a row). The capacity and idle-host series are stale while it fails, and the SeamlessLabCapacity* rules are blind: a block can run out without a word.'
+            runbook: 'The traceback is in the log: `aws logs tail /aws/lambda/seamless-lab-gpu-watch --profile seamless-lab --region {{ $labels.region }} --since 1h`. The function only calls ec2:DescribeInstances, ec2:DescribeCapacityReservations, cloudwatch:GetMetricData and cloudwatch:PutMetricData (policy in modules/gpu_watch/main.tf), so an AccessDenied there is a policy change, a timeout (60 s) is a region with many GPU hosts, anything else is the code in modules/gpu_watch/lambda/gpu_watch.py, which runs from a laptop with `python3 -c "import gpu_watch; gpu_watch.lambda_handler({}, None)"` and the same environment variables.'
+            summary: 'Seamless lab: the gpu-watch function in {{ $labels.region }} has been failing for 30 minutes'
+          expr: |-
+            max by (region, dimension_FunctionName) (
+              aws_lambda_errors_sum{cluster=~".*", account_id="899810483441", dimension_FunctionName="seamless-lab-gpu-watch"}
+            ) >= 1
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabGpuWatchSilent"
+          annotations:
+            description: 'Lambda seamless-lab-gpu-watch in {{ $labels.region }} has either not been invoked for about an hour (four runs of its 15-minute schedule missed: the EventBridge rule is disabled, its permission on the function is gone, or the function is throttled) or has no Invocations series at all (the function was deleted or renamed, or the ops yace cannot see the lab''s Lambdas). Either way SeamlessLab/Capacity is stale and the SeamlessLabCapacity* rules are blind.'
+            runbook: 'Schedule: `aws events describe-rule --name seamless-lab-gpu-watch --profile seamless-lab --region {{ $labels.region }}` (State must be ENABLED) and `aws lambda get-policy --function-name seamless-lab-gpu-watch` (the AllowEventBridge statement). Function: `aws lambda get-function --function-name seamless-lab-gpu-watch`; a NotFound means Terraform removed or renamed it. Last runs: `aws logs tail /aws/lambda/seamless-lab-gpu-watch --since 2h`. Every region at once with the other SeamlessLab* rules quiet: the yace job (helm-charts yace-exporter/values-custom-ops.yaml, type AWS/Lambda with the lab tag) or the role seamless-lab-metrics-reader, see the SeamlessLabTargetGroupSilent runbook.'
+            summary: 'Seamless lab: the gpu-watch function in {{ $labels.region }} has not run for an hour'
+          expr: |-
+            max by (region, dimension_FunctionName) (
+              aws_lambda_invocations_sum{cluster=~".*", account_id="899810483441", dimension_FunctionName="seamless-lab-gpu-watch"}
+            ) == 0
+              or absent(aws_lambda_invocations_sum{cluster=~".*", account_id="899810483441", region="us-west-2", dimension_FunctionName="seamless-lab-gpu-watch"})
+              or absent(aws_lambda_invocations_sum{cluster=~".*", account_id="899810483441", region="eu-west-1", dimension_FunctionName="seamless-lab-gpu-watch"})
+              or absent(aws_lambda_invocations_sum{cluster=~".*", account_id="899810483441", region="eu-west-2", dimension_FunctionName="seamless-lab-gpu-watch"})
+              or absent(aws_lambda_invocations_sum{cluster=~".*", account_id="899810483441", region="us-east-1", dimension_FunctionName="seamless-lab-gpu-watch"})
+              or absent(aws_lambda_invocations_sum{cluster=~".*", account_id="899810483441", region="us-east-2", dimension_FunctionName="seamless-lab-gpu-watch"})
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabGpuCapacityErrors"
+          annotations:
+            description: 'Lambda {{ $labels.dimension_FunctionName }} in {{ $labels.region }} has reported errors on its runs for 30 minutes (two or three runs of its 15-minute schedule in a row). Either the run itself breaks (a region it cannot read, a spec file it cannot load, a timeout) or one of its live actions keeps failing: the function raises at the end of a run in which a tag, a stop or a launch was refused. While it fails, what it publishes per line in SeamlessLab/Capacity may be stale and what the lines ask for is not being carried out.'
+            runbook: 'The log says which: `aws logs tail /aws/lambda/seamless-lab-gpu-capacity --profile seamless-lab --region {{ $labels.region }} --since 1h`. A line `live <verb> failed: ...` followed by `RuntimeError: N live actions failed` is an action (the error names the API call; an AccessDenied is the role policy in terraform/aws/envs/org-hunters/seamless-lab/modules/gpu_capacity/main.tf); a traceback with no such line is the run. To take one verb back to dry run, remove its name from gpu_capacity.live in terraform/aws/envs/org-hunters/seamless-lab/terraform.tfvars and merge: the function then only logs what it would do for that verb. To stop the whole service, set gpu_capacity.enabled = false in the same file (the kill switch: the schedules are disabled and a run started by hand reads nothing and does nothing; SeamlessLabGpuCapacitySilent then fires until it is back on). The same run from a laptop, changing nothing: `modules/gpu_capacity/gpuctl plan --clouds aws` in the stack folder.'
+            summary: 'Seamless lab: the GPU capacity service has been failing for 30 minutes'
+          expr: |-
+            max by (region, dimension_FunctionName) (
+              aws_lambda_errors_sum{cluster=~".*", account_id="899810483441", dimension_FunctionName="seamless-lab-gpu-capacity"}
+            ) >= 1
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabGpuCapacitySilent"
+          annotations:
+            description: 'Lambda seamless-lab-gpu-capacity in {{ $labels.region }} has either not been invoked for about an hour (four runs of its 15-minute schedule missed: the EventBridge rule is disabled, its permission on the function is gone, or the function is throttled) or has no Invocations series at all (the function was deleted or renamed, or the ops yace cannot see the lab''s Lambdas). Nothing reads the GPU lines meanwhile: the numbers per line in SeamlessLab/Capacity are stale, no tag is written and no live verb acts.'
+            runbook: 'First the kill switch: gpu_capacity.enabled in terraform/aws/envs/org-hunters/seamless-lab/terraform.tfvars. If it is false the schedules are disabled on purpose and this alert is the reminder that the service is off; silence it for as long as that is meant. Otherwise the schedule: `aws events describe-rule --name seamless-lab-gpu-capacity --profile seamless-lab --region {{ $labels.region }}` (State must be ENABLED; the daily report is the rule seamless-lab-gpu-capacity-report) and `aws lambda get-policy --function-name seamless-lab-gpu-capacity` (the AllowEventBridgeReconcile statement). Function: `aws lambda get-function --function-name seamless-lab-gpu-capacity`; a NotFound means Terraform removed it (the module in terraform/aws/envs/org-hunters/seamless-lab/gpu_capacity.tf). Last runs: `aws logs tail /aws/lambda/seamless-lab-gpu-capacity --since 2h`. With SeamlessLabGpuWatchSilent firing in every region too: the yace job (helm-charts yace-exporter/values-custom-ops.yaml, type AWS/Lambda with the lab tag) or the role seamless-lab-metrics-reader, see the SeamlessLabTargetGroupSilent runbook.'
+            summary: 'Seamless lab: the GPU capacity service has not run for an hour'
+          expr: |-
+            max by (region, dimension_FunctionName) (
+              aws_lambda_invocations_sum{cluster=~".*", account_id="899810483441", dimension_FunctionName="seamless-lab-gpu-capacity"}
+            ) == 0
+              or absent(aws_lambda_invocations_sum{cluster=~".*", account_id="899810483441", region="us-west-2", dimension_FunctionName="seamless-lab-gpu-capacity"})
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabGpuLineBelowFloor"
+          annotations:
+            description: 'Line {{ $labels.dimension_Line }} of gpu-spec.toml has its floor (the GPUs it must always have) in an active reservation or block, and for 30 minutes its boxes have held {{ $value | humanize }} GPU(s) fewer than that floor, stopped boxes counted as there. The capacity is paid for and what the line runs has less than its guaranteed minimum under it. Not alerted here: a line short of its min but not of its floor, and a floor with no active reservation (that is SeamlessLabGpuLineCoverGap).'
+            runbook: '`modules/gpu_capacity/gpuctl report --clouds aws` in terraform/aws/envs/org-hunters/seamless-lab (profile seamless-lab) prints the line with wanted, held and reserved, and under "Notes per line" what is reserved and unused. A line of kind eks: Karpenter gathers its nodes, so `kubectl get nodepools,nodeclaims` on the lab cluster and the events of the pending pods say why a node is missing. A line of kind vm on a block: nobody launches into a block by itself, `scripts/capacity-block-handover.sh <region> status` and its launch command (README "Capacity block handover"). The service fills a vm line itself only once gather and refill are in gpu_capacity.live (terraform.tfvars).'
+            summary: 'Seamless lab: GPU line {{ $labels.dimension_Line }} holds {{ $value | humanize }} GPU(s) less than its floor'
+          expr: |-
+            (
+                max by (region, dimension_Line) (aws_seamlesslab_capacity_short_maximum{cluster=~".*", account_id="899810483441"})
+              + max by (region, dimension_Line) (aws_seamlesslab_capacity_floor_maximum{cluster=~".*", account_id="899810483441"})
+              - max by (region, dimension_Line) (aws_seamlesslab_capacity_wanted_maximum{cluster=~".*", account_id="899810483441"})
+            ) > 0
+              and max by (region, dimension_Line) (aws_seamlesslab_capacity_wanted_maximum{cluster=~".*", account_id="899810483441"}) > 0
+              and (
+                min by (region, dimension_Line) (aws_seamlesslab_capacity_reserved_minimum{cluster=~".*", account_id="899810483441"})
+                  >= max by (region, dimension_Line) (aws_seamlesslab_capacity_floor_maximum{cluster=~".*", account_id="899810483441"})
+              )
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabGpuLineCoverGap"
+          annotations:
+            description: 'Line {{ $labels.dimension_Line }} of gpu-spec.toml has a floor, and on {{ $value | humanize }} of the days it runs in the next 14 no reservation or block that holds for the whole day carries that floor (CoverWantedDays minus CoverDays of the capacity service). On those days the line depends on on-demand capacity being there. Up to 2 such days are normal and not alerted (a reservation made today, the first and last day of a block). 3 or more: a block ends with no successor booked, a reservation was cancelled, or the line was written before its capacity was bought.'
+            runbook: '`modules/gpu_capacity/gpuctl report --clouds aws` in terraform/aws/envs/org-hunters/seamless-lab (profile seamless-lab): the line shows "cover N/M d", and "What to buy" lists what is missing and from when. The service never buys. A Capacity Block is Ory''s to buy; the on-demand reservations of an eks pool are made with scripts/gpu-floor.sh, which tags them for Karpenter. If the line ends earlier than written, set its `until` in gpu-spec.toml; if the floor is no longer meant, lower `floor`.'
+            summary: 'Seamless lab: GPU line {{ $labels.dimension_Line }} has {{ $value | humanize }} days with no reservation in the next 14'
+          expr: |-
+            (
+                max by (region, dimension_Line) (aws_seamlesslab_capacity_cover_wanted_days_maximum{cluster=~".*", account_id="899810483441"})
+              - min by (region, dimension_Line) (aws_seamlesslab_capacity_cover_days_minimum{cluster=~".*", account_id="899810483441"})
+            ) > 2
+          for: 1h
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessLabGpusWithoutLine"
+          annotations:
+            description: The capacity service counts {{ $value | humanize }} GPUs on running boxes that no line of gpu-spec.toml asks for, and that count has not been 0 at any time in the last 48 hours. Nobody has written down who needs them or until when, and they cost list price all the same. This alert is on from the day it was added (34 GPUs on 13 boxes on 13 Nov 2026) and is expected to stay on until every one of those boxes has a line or is stopped. It informs; it does not page.
+            runbook: '`modules/gpu_capacity/gpuctl report --clouds aws` in terraform/aws/envs/org-hunters/seamless-lab (profile seamless-lab) lists them under "GPUs with no line" with owner tag, type and busy share over 24 hours. For each box: a [[line]] in gpu-spec.toml (or its name under `names` of an existing line) with owner and until, or a stop date agreed with its owner. Once orphan_stop is in gpu_capacity.live the service stops what has had no line for orphan_grace_hours (48), except boxes tagged seamless:keep-running=true.'
+            summary: 'Seamless lab: {{ $value | humanize }} running GPUs belong to no line of gpu-spec.toml'
+          expr: |-
+            max by (region) (
+              aws_seamlesslab_capacity_gpus_without_line_maximum{cluster=~".*", account_id="899810483441"}
+            ) > 0
+              and on (region) min_over_time(
+                (max by (region) (aws_seamlesslab_capacity_gpus_without_line_maximum{cluster=~".*", account_id="899810483441"}))[2d:10m]
+              ) > 0
+          for: 30m
+          labels:
+            service: DevOps
+            severity: info
+            team: devops
+        - alert: "SeamlessLabGpuCostOverCeiling"
+          annotations:
+            description: What the lines of gpu-spec.toml hold has cost {{ $value | printf "%.0f" }} USD a day at list price for 30 minutes, more than max_usd_per_day in the [service] section of gpu-spec.toml. While over the ceiling the capacity service launches nothing for a line that is short. The ceiling does not hold back Karpenter or a person, and boxes with no line are not in this number.
+            runbook: '`modules/gpu_capacity/gpuctl report --clouds aws` in terraform/aws/envs/org-hunters/seamless-lab (profile seamless-lab): the USD column per line and the "Held for lines" total against the ceiling. Either a line holds more than was planned (a pool scaled out and stayed there, boxes left running) or the ceiling is too low for what was asked. Raising max_usd_per_day is a pull request on gpu-spec.toml and Ory''s call.'
+            summary: 'Seamless lab: the GPU lines hold {{ $value | printf "%.0f" }} USD a day at list price, above the ceiling'
+          expr: |-
+            max by (region) (
+              aws_seamlesslab_capacity_usd_per_day_held_maximum{cluster=~".*", account_id="899810483441"}
+            ) > min by (region) (
+              aws_seamlesslab_capacity_usd_per_day_ceiling_minimum{cluster=~".*", account_id="899810483441"}
+            )
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "SeamlessRouterRouteDown"
+          annotations:
+            description: The route probe got a completion from {{ $labels.dimension_Route }} on router.{{ $labels.region }}.seamless-lab.internal in fewer than half of its 5-minute tries over the last 15 minutes.
+            runbook: 'Log group /aws/lambda/seamless-lab-route-probe in {{ $labels.region }} has the HTTP status and error per try. A vLLM route: SeamlessLabNoHealthyTarget and the GPU host. A Bedrock route: the router log (`journalctl --user -u wintermute-router` on a router instance). Every route at once with 401: the probe token is missing from WINTERMUTE_ROUTER_CALLER_TOKENS (README, "Route probe and nightly bench").'
+            summary: 'Seamless lab: route {{ $labels.dimension_Route }} in {{ $labels.region }} is not answering'
+          expr: |-
+            avg by (region, dimension_Route) (
+              aws_seamlesslab_routerprobe_success_average{cluster=~".*", account_id="899810483441"}
+            ) < 0.5
+          for: 5m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

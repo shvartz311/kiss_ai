@@ -1,0 +1,68 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-argocd-image-updater"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "ImageUpdater unable to connect to AWS ECR"
+          annotations:
+            description: 'Image Updater unable to connect to AWS ECR endpoint : {{ $labels.registry }} to pull images in {{ $labels.cluster }} for job : {{ $labels.job }} for 15min'
+            runbook: kubectl logs -l app.kubernetes.io/name=argocd-image-updater -n argocd
+            summary: ImageUpdater unable to connect to AWS ECR
+          expr: |-
+            sum(rate(argocd_image_updater_registry_requests_failed_total{cluster=~".*"}[5m])) by (registry,cluster,job) > 0
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ImageUpdater unable to connect to K8S API"
+          annotations:
+            description: 'Image Updater unable to connect to K8S to detect image change in {{ $labels.cluster }} for job : {{ $labels.job }} for 15min'
+            runbook: kubectl logs -l app.kubernetes.io/name=argocd-image-updater -n argocd
+            summary: ImageUpdater unable to connect to K8S API
+          expr: |-
+            sum(rate(argocd_image_updater_k8s_api_errors_total{cluster=~".*"}[5m])) by (cluster,job) > 0
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ImageUpdater unable to apply updates to application"
+          annotations:
+            description: 'Image Updater unable to apply image updates to application : {{ $labels.application }} in {{ $labels.cluster }} for job : {{ $labels.job }} for 15min'
+            runbook: kubectl logs -l app.kubernetes.io/name=argocd-image-updater -n argocd
+            summary: ImageUpdater unable to apply updates to application
+          expr: |-
+            sum(rate(argocd_image_updater_images_errors_total{cluster=~".*"}[5m])) by (application,job,cluster) > 0
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ImageUpdater mass update burst on non-tenant applications"
+          annotations:
+            description: Image Updater applied updates to {{ $value }} distinct non-tenant applications in {{ $labels.cluster }} over 10 minutes. Steady state is 3-6 (force-update apps and apps running two tags of one image tick without a commit) and the 30-day maximum is 9, so a fan-out this wide means the updater is rewriting tags across the fleet - the 2026-04-16 incident (about 30 apps in 11 minutes) looked exactly like this.
+            runbook: 'Diff the recent commits on hunters-ai/argocd-image-updater-history against what each Application was running. If tags are going backwards, stop the updater before reverting: kubectl -n argocd scale deploy/argocd-image-updater --replicas=0. Logs: kubectl logs -l app.kubernetes.io/name=argocd-image-updater -n argocd'
+            summary: ImageUpdater mass update burst on non-tenant applications
+          expr: |-
+            count by (cluster, env) (
+              sum by (cluster, env, application) (
+                increase(argocd_image_updater_images_updated_total{cluster=~".*", job!~".*tenant.*"}[10m])
+              ) > 0
+            ) > 15
+          for: 1m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops

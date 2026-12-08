@@ -1,0 +1,38 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-efs-storage"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "EFSStorageSizeWarning"
+          annotations:
+            description: EFS storage for {{ $labels.dimension_FileSystemId }} ({{ $labels.dimension_StorageClass }} tier) is {{ $value | humanize1024 }}B, exceeding 400 GiB. Investigate — likely the Airflow logs EFS.
+            summary: EFSStorageSizeWarning
+          expr: |-
+            aws_efs_storage_bytes_average{cluster=~".*"} > 429496729600
+          for: 1h
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "EFSStorageSizeCritical"
+          annotations:
+            description: EFS storage for {{ $labels.dimension_FileSystemId }} ({{ $labels.dimension_StorageClass }} tier) is {{ $value | humanize1024 }}B, exceeding 800 GiB. Immediate action required.
+            summary: EFSStorageSizeCritical
+          expr: |-
+            aws_efs_storage_bytes_average{cluster=~".*"} > 858993459200
+          for: 1h
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops

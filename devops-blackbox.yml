@@ -1,0 +1,29 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-blackbox"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "BlackBox cannot reach google endpoint"
+          annotations:
+            description: 'There might be some problem at Alternat. Probe failed for cluster : {{ $labels.cluster }} and job : {{ $labels.job }}'
+            endpoint: '{{ $labels.instance }}'
+            runbook: Seems that BlackBox exporter does not reach the endpoint, Check logs of blackbox to see the HTTP response.
+            summary: BlackBox cannot reach google endpoint
+          expr: |-
+            sum(probe_success{instance="https://www.google.com",cluster=~".*"}) by (job,cluster,env,region) < 1
+          for: 2m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

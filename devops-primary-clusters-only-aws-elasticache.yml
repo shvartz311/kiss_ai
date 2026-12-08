@@ -1,0 +1,112 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-primary-clusters-only-aws-elasticache"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsPrimaryClustersOnly"
+      rules:
+        - alert: "ElastiCache Memory Usage above 80%"
+          annotations:
+            description: ElastiCache node {{ $labels.dimension_CacheClusterId }} in {{ $labels.region }} is using {{ $value | humanize }}% of its maxmemory
+            runbook: Find what is growing with `redis-cli -h <primary endpoint> INFO memory` and `--bigkeys` (the replication group is the node ID without its -00N suffix), then ask the team in the group team tag to add TTLs or clean up, or raise node_type in the elasticache.tf of the deployment.
+            summary: ElastiCache Memory Usage above 80%
+          expr: |-
+            max(aws_elasticache_database_memory_usage_percentage_average{cluster=~".*"}) by (cluster, region, env, dimension_CacheClusterId) > 80
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ElastiCache Memory Usage above 90%"
+          annotations:
+            description: 'ElastiCache node {{ $labels.dimension_CacheClusterId }} in {{ $labels.region }} is using {{ $value | humanize }}% of its maxmemory: with the default volatile-lru policy, writes fail with OOM once no key with a TTL is left to evict'
+            runbook: 1) The replication group is the node ID without its -00N suffix; check its evictions and `redis-cli -h <primary endpoint> INFO memory` / `--bigkeys` for what is growing. 2) If one key pattern grew, ask the team in the group team tag to add TTLs or delete it. 3) If the load is real, raise node_type in the elasticache.tf of the deployment (online, one failover). 4) Escalate to DevOps on-call if writes are already failing.
+            summary: ElastiCache Memory Usage above 90%
+          expr: |-
+            max(aws_elasticache_database_memory_usage_percentage_average{cluster=~".*"}) by (cluster, region, env, dimension_CacheClusterId) > 90
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ElastiCache Evicting Keys"
+          annotations:
+            description: 'ElastiCache node {{ $labels.dimension_CacheClusterId }} in {{ $labels.region }} has been evicting keys for 30 minutes ({{ $value }} in the last 5 minutes): it is full and drops keys before their TTL'
+            runbook: Check DatabaseMemoryUsagePercentage on the node and the memory alerts above. If the cache is meant to be full, this is expected; otherwise find the growing keys with `redis-cli --bigkeys` or raise node_type in the elasticache.tf of the deployment.
+            summary: ElastiCache Evicting Keys
+          expr: |-
+            max(aws_elasticache_evictions_sum{cluster=~".*"}) by (cluster, region, env, dimension_CacheClusterId) > 0
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ElastiCache Connections Near Limit"
+          annotations:
+            description: ElastiCache node {{ $labels.dimension_CacheClusterId }} in {{ $labels.region }} has {{ $value }} client connections, 80% of the 65,000 maxclients limit
+            runbook: 'Look for a client leaking connections: `redis-cli -h <endpoint> CLIENT LIST` grouped by addr/name, and restarts or scale-ups of its consumers. Raise it with the team in the group team tag.'
+            summary: ElastiCache Connections Near Limit
+          expr: |-
+            max(aws_elasticache_curr_connections_maximum{cluster=~".*"}) by (cluster, region, env, dimension_CacheClusterId) > 52000
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ElastiCache Clients Disconnected"
+          annotations:
+            description: 'ElastiCache replication group {{ $labels.replication_group }} in {{ $labels.region }} had 40 or more connections in the last 6 hours and now has at most {{ $value }} on any node: its clients are gone or the nodes stopped reporting'
+            runbook: Check `aws elasticache describe-replication-groups --replication-group-id <group>` (status, endpoint) and `aws elasticache describe-events --source-type replication-group --source-identifier <group> --duration 360`, then the logs of the services in the group team tag for connection, TLS or AUTH errors. After a Valkey cutover to a new group, the old group firing here is expected.
+            summary: ElastiCache Clients Disconnected
+          expr: |-
+            max by (cluster, region, env, replication_group) (
+              label_replace(
+                aws_elasticache_curr_connections_maximum{cluster=~".*"},
+                "replication_group", "$1", "dimension_CacheClusterId", "(.+)-[0-9]{3}"
+              )
+            ) <= 10
+            and
+            max by (cluster, region, env, replication_group) (
+              label_replace(
+                max_over_time(aws_elasticache_curr_connections_maximum{cluster=~".*"}[6h]),
+                "replication_group", "$1", "dimension_CacheClusterId", "(.+)-[0-9]{3}"
+              )
+            ) >= 40
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ElastiCache Replication Lag above 30s"
+          annotations:
+            description: 'ElastiCache replica {{ $labels.dimension_CacheClusterId }} in {{ $labels.region }} is {{ $value | humanize }}s behind its primary: reads from it are stale and a failover now would lose those writes'
+            runbook: '1) `aws elasticache describe-events --source-type replication-group --source-identifier <group> --duration 120`: a node replacement, engine upgrade or failover triggers a full sync that lags for minutes. 2) Otherwise check the primary for a write burst (NetworkBytesOut, EngineCPUUtilization) saturating the replica. 3) Do not fail over manually until the lag recovers. 4) If it persists, raise node_type in the elasticache.tf of the deployment and escalate to DevOps on-call.'
+            summary: ElastiCache Replication Lag above 30s
+          expr: |-
+            max(aws_elasticache_replication_lag_maximum{cluster=~".*"}) by (cluster, region, env, dimension_CacheClusterId) > 30
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ElastiCache Engine CPU above 80%"
+          annotations:
+            description: 'ElastiCache node {{ $labels.dimension_CacheClusterId }} in {{ $labels.region }} has its engine thread at {{ $value | humanize }}% CPU: commands queue up and client latency grows'
+            runbook: Look for expensive commands with `redis-cli -h <endpoint> SLOWLOG GET 20` (KEYS, large SMEMBERS/HGETALL) and a client hammering the cache (GetTypeCmds/SetTypeCmds in CloudWatch). If the load is real, raise node_type in the elasticache.tf of the deployment.
+            summary: ElastiCache Engine CPU above 80%
+          expr: |-
+            max(aws_elasticache_engine_cpuutilization_average{cluster=~".*"}) by (cluster, region, env, dimension_CacheClusterId) > 80
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

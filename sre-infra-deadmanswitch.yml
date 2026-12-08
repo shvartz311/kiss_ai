@@ -1,0 +1,28 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "sre-infra-deadmanswitch"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "SreInfra"
+      rules:
+        - alert: "AlertmanagerE2eDeadManSwitch"
+          annotations:
+            description: DeadManSwitch is an always-firing alert. It's used as an end-to-end test of Prometheus through the Alertmanager
+            summary: AlertManager E2E dead man switch
+          expr: |-
+            # ignore_validations: labelMatchesRegexp
+            vector(1)
+          for: 0m
+          labels:
+            service: SRE
+            severity: void
+            team: sre

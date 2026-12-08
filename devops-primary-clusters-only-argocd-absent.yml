@@ -1,0 +1,44 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-primary-clusters-only-argocd-absent"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsPrimaryClustersOnly"
+      rules:
+        - alert: "ArgoCD Metrics Are Absent"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/SRE/argocd
+            description: ArgoCD metrics disappeared from Prometheus target discovery in the last 15 minutes
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook#ArgoCD-Metrics-Are-Absent
+            summary: ArgoCD Metrics Are Absent
+          expr: |-
+            absent(up{job=~"argocd.*",cluster=~".*"})
+          for: 15m
+          labels:
+            cluster: test-cluster
+            region: test-region
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ArgoCD Target Is Down"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/SRE/argocd
+            description: ArgoCD service {{ $labels.job }} has been failing scrapes for the last 15 minutes
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook#ArgoCD-Metrics-Are-Absent
+            summary: ArgoCD Target Is Down
+          expr: |-
+            sum(up{job=~"argocd.*",cluster=~".*"}) by (job,cluster) == 0
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

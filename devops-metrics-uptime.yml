@@ -1,0 +1,75 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-metrics-uptime"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "AbsentMetrics"
+          annotations:
+            description: node exporter metrics is not being scraped for 15 minutes, this indicates that the scrape target or actual target is down.
+            runbook: check if the node-exporter is up and running, check if the node-exporter is being scraped by prometheus
+            summary: node-exporter metrics are absent in the last 15 minutes
+          expr: |-
+            absent(node_exporter_build_info{cluster=~".*"})
+          for: 15m
+          labels:
+            absent_metric: node_exporter_build_info
+            cluster: test-cluster
+            region: test-region
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "AbsentMetrics"
+          annotations:
+            description: kube-state-metrics metrics is not being scraped for 15 minutes, this indicates that the scrape target or actual target is down.
+            runbook: check if the kube-state-metrics is up and running, check if the kube-state-metrics is being scraped by prometheus
+            summary: kube-state-metrics metrics are absent in the last 15 minutes
+          expr: |-
+            absent(kube_pod_container_resource_requests{namespace="monitoring",cluster=~".*"})
+          for: 15m
+          labels:
+            absent_metric: kube_pod_container_resource_requests
+            cluster: test-cluster
+            region: test-region
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "AbsentMetrics"
+          annotations:
+            description: cadvior metrics is not being scraped for 15 minutes, this indicates that the scrape target or actual target is down.
+            runbook: check if the cadvior is up and running, check if the cadvior is being scraped by prometheus
+            summary: cadvior metrics are absent in the last 15 minutes
+          expr: |-
+            absent(container_cpu_usage_seconds_total{namespace="monitoring",cluster=~".*"})
+          for: 15m
+          labels:
+            absent_metric: container_cpu_usage_seconds_total
+            cluster: test-cluster
+            region: test-region
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "No metrics from BlackBox exporter"
+          annotations:
+            description: No metrics from BlackBox during the last 25 minutes
+            runbook: Seems that BlackBox exporter is broken, or something has happened with Thanos
+            summary: No metrics from BlackBox exporter
+          expr: |-
+            absent_over_time(probe_success{cluster=~".*"}[10m]) > 0.99
+          for: 15m
+          labels:
+            cluster: test-cluster
+            region: test-region
+            service: DevOps
+            severity: warning
+            team: devops

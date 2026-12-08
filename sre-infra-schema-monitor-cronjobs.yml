@@ -1,0 +1,64 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "sre-infra-schema-monitor-cronjobs"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "SreInfra"
+      rules:
+        - alert: "CronJobFailed"
+          annotations:
+            description: CronJob {{ $labels.owner_name }} in namespace {{ $labels.namespace }} in cluster {{ $labels.cluster }} has failed at least once in the last 24h. The day's raw-data check did not finish, so a vendor change that silences detectors may go unreported.
+            runbook: 'Find the run with `kubectl -n hunting-schema-monitor get jobs | grep {{ $labels.owner_name }}`, then `kubectl -n hunting-schema-monitor logs job/<job-name>`. To rerun now: `kubectl -n hunting-schema-monitor create job --from=cronjob/{{ $labels.owner_name }} manual-$(date +%s)`.'
+            summary: Schema monitor CronJob {{ $labels.owner_name }} has a failed execution
+          expr: |-
+            max by (cluster, namespace, owner_name) (
+              (
+                (kube_job_status_failed{cluster=~".*", namespace="hunting-schema-monitor"} > 0)
+                  and on(cluster, namespace, job_name)
+                  (time() - kube_job_created{cluster=~".*", namespace="hunting-schema-monitor"} < 86400)
+              )
+                * on(cluster, namespace, job_name) group_left(owner_name)
+                max by (cluster, namespace, job_name, owner_name) (
+                  kube_job_owner{cluster=~".*", namespace="hunting-schema-monitor", owner_kind="CronJob"}
+                )
+            )
+          for: 5m
+          labels:
+            service: SRE
+            severity: warning
+            team: security-research
+        - alert: "CronJobNotSucceeding"
+          annotations:
+            description: CronJob {{ $labels.cronjob }} in namespace {{ $labels.namespace }} in cluster {{ $labels.cluster }} has had no successful run for over 2 days and is not suspended.
+            runbook: Check whether runs are being created at all with `kubectl -n hunting-schema-monitor get jobs,cronjob {{ $labels.cronjob }}` and inspect `kubectl -n hunting-schema-monitor describe cronjob {{ $labels.cronjob }}` for scheduling, image pull or quota errors.
+            summary: Schema monitor CronJob {{ $labels.cronjob }} has not succeeded in 2 days
+          expr: |-
+            max by (cluster, namespace, cronjob) (
+              (
+                (time() - kube_cronjob_status_last_successful_time{cluster=~".*", namespace="hunting-schema-monitor"} > 180000)
+                  or
+                (
+                  # kube-state-metrics (v2.18.0) emits last_successful_time only once a Job has succeeded,
+                  # so a CronJob that has never succeeded has no such series: age it by its creation time.
+                  (time() - kube_cronjob_created{cluster=~".*", namespace="hunting-schema-monitor"} > 180000)
+                    unless on(cluster, namespace, cronjob)
+                    kube_cronjob_status_last_successful_time{cluster=~".*", namespace="hunting-schema-monitor"}
+                )
+              )
+                and on(cluster, namespace, cronjob)
+                (kube_cronjob_spec_suspend{cluster=~".*", namespace="hunting-schema-monitor"} == 0)
+            )
+          for: 30m
+          labels:
+            service: SRE
+            severity: warning
+            team: security-research

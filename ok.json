@@ -1,0 +1,3 @@
+[{"anchor": "<li><p>one</p></li>", "after": "<li><p>one and a half</p></li>"},
+ {"anchor": "<h1>Title</h1>", "replace": "<h1>New title</h1>"},
+ {"anchor": "<li[^>]*><p>two[^<]*</p></li>", "regex": true, "before": "<li><p>before two</p></li>"}]

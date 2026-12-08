@@ -1,0 +1,86 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "sre-infra-tuning-agent-cronjobs"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "SreInfra"
+      rules:
+        - alert: "CronJobFailed"
+          annotations:
+            description: CronJob {{ $labels.owner_name }} in namespace {{ $labels.namespace }} in cluster {{ $labels.cluster }} has failed at least once in the last 24h. The run exits non-zero when any tenant fails, so the log names the tenant.
+            runbook: 'Find the run with `kubectl -n hunters-tuning-agent get jobs | grep {{ $labels.owner_name }}`, then `kubectl -n hunters-tuning-agent logs job/<job-name> --all-containers`. To rerun now: `kubectl -n hunters-tuning-agent create job --from=cronjob/{{ $labels.owner_name }} manual-$(date +%s)`.'
+            summary: Tuning agent CronJob {{ $labels.owner_name }} has a failed execution
+          expr: |-
+            max by (cluster, namespace, owner_name) (
+              (
+                (kube_job_status_failed{cluster=~".*", namespace="hunters-tuning-agent"} > 0)
+                  and on(cluster, namespace, job_name)
+                  (time() - kube_job_created{cluster=~".*", namespace="hunters-tuning-agent"} < 86400)
+              )
+                * on(cluster, namespace, job_name) group_left(owner_name)
+                max by (cluster, namespace, job_name, owner_name) (
+                  kube_job_owner{cluster=~".*", namespace="hunters-tuning-agent", owner_kind="CronJob"}
+                )
+            )
+          for: 5m
+          labels:
+            service: SRE
+            severity: warning
+            team: security-research
+        - alert: "CronJobNotSucceeding"
+          annotations:
+            description: CronJob {{ $labels.cronjob }} in namespace {{ $labels.namespace }} in cluster {{ $labels.cluster }} has had no successful run for over 2 days and is not suspended.
+            runbook: Check whether runs are being created at all with `kubectl -n hunters-tuning-agent get jobs,cronjob {{ $labels.cronjob }}` and inspect `kubectl -n hunters-tuning-agent describe cronjob {{ $labels.cronjob }}` for scheduling, image pull or quota errors.
+            summary: Tuning agent CronJob {{ $labels.cronjob }} has not succeeded in 2 days
+          expr: |-
+            max by (cluster, namespace, cronjob) (
+              (time() - kube_cronjob_status_last_successful_time{cluster=~".*", namespace="hunters-tuning-agent", cronjob!~"hunters-tuning-agent-(threat-landscape|fleet|fleet-loop)"} > 180000)
+                and on(cluster, namespace, cronjob)
+                (kube_cronjob_spec_suspend{cluster=~".*", namespace="hunters-tuning-agent", cronjob!~"hunters-tuning-agent-(threat-landscape|fleet|fleet-loop)"} == 0)
+            )
+          for: 30m
+          labels:
+            service: SRE
+            severity: warning
+            team: security-research
+        - alert: "WeeklyCronJobNotSucceeding"
+          annotations:
+            description: CronJob {{ $labels.cronjob }} in namespace {{ $labels.namespace }} in cluster {{ $labels.cluster }} runs weekly, has had no successful run for over 8 days and is not suspended.
+            runbook: Check whether runs are being created at all with `kubectl -n hunters-tuning-agent get jobs,cronjob {{ $labels.cronjob }}` and inspect `kubectl -n hunters-tuning-agent describe cronjob {{ $labels.cronjob }}` for scheduling, image pull or quota errors. The record of the last run is under threat-landscape/ in the trace bucket.
+            summary: Tuning agent CronJob {{ $labels.cronjob }} has not succeeded in 8 days
+          expr: |-
+            max by (cluster, namespace, cronjob) (
+              (time() - kube_cronjob_status_last_successful_time{cluster=~".*", namespace="hunters-tuning-agent", cronjob="hunters-tuning-agent-threat-landscape"} > 691200)
+                and on(cluster, namespace, cronjob)
+                (kube_cronjob_spec_suspend{cluster=~".*", namespace="hunters-tuning-agent", cronjob="hunters-tuning-agent-threat-landscape"} == 0)
+            )
+          for: 30m
+          labels:
+            service: SRE
+            severity: warning
+            team: security-research
+        - alert: "FleetCronJobNotSucceeding"
+          annotations:
+            description: CronJob {{ $labels.cronjob }} in namespace {{ $labels.namespace }} in cluster {{ $labels.cluster }} runs every 3 days, has had no successful run for over 5 days 8 hours and is not suspended.
+            runbook: Check whether runs are being created at all with `kubectl -n hunters-tuning-agent get jobs,cronjob {{ $labels.cronjob }}` and inspect `kubectl -n hunters-tuning-agent describe cronjob {{ $labels.cronjob }}` for scheduling, image pull or quota errors. The record of the last run is under fleet/ in the trace bucket.
+            summary: Tuning agent CronJob {{ $labels.cronjob }} has not succeeded in 5 days
+          expr: |-
+            max by (cluster, namespace, cronjob) (
+              (time() - kube_cronjob_status_last_successful_time{cluster=~".*", namespace="hunters-tuning-agent", cronjob=~"hunters-tuning-agent-(fleet|fleet-loop)"} > 460800)
+                and on(cluster, namespace, cronjob)
+                (kube_cronjob_spec_suspend{cluster=~".*", namespace="hunters-tuning-agent", cronjob=~"hunters-tuning-agent-(fleet|fleet-loop)"} == 0)
+            )
+          for: 30m
+          labels:
+            service: SRE
+            severity: warning
+            team: security-research

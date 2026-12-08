@@ -1,0 +1,32 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-k-8s-pv"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "KubePersistentVolumeFillingUpWarning"
+          annotations:
+            description: The PersistentVolume claimed by '{{ $labels.persistentvolumeclaim }}' in Namespace '{{$labels.namespace }}' is only {{ $value  | humanizePercentage }} free.
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/DevOps+Runbooks#Kube-PersistentVolume-Filling-Up-Warning
+            summary: KubePersistentVolumeFillingUpWarning
+          expr: |-
+            sum by (cluster, region, env, namespace, persistentvolumeclaim) (
+              kubelet_volume_stats_available_bytes{cluster=~".*", persistentvolumeclaim!="scaleops-prometheus-server"}
+                /
+              kubelet_volume_stats_capacity_bytes{cluster=~".*", persistentvolumeclaim!="scaleops-prometheus-server"}
+            ) < 0.15
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

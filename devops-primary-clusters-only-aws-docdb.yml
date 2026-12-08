@@ -1,0 +1,29 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-primary-clusters-only-aws-docdb"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsPrimaryClustersOnly"
+      rules:
+        - alert: "DocumentDB High CPU"
+          annotations:
+            description: DocumentDB {{ $labels.dbinstance_identifier }} in {{ $labels.region }} has been above 80% CPU for 15 minutes
+            runbook: 'Check slow queries in the profiler log group and currentOp for collection scans. Portal history: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/2129363032'
+            summary: DocumentDB High CPU
+          expr: |-
+            max(aws_docdb_cpuutilization_average{cluster=~".*"}) by (dbinstance_identifier, cluster, region, env) > 80
+          for: 15m
+          labels:
+            alert_category: DocumentDB
+            service: DevOps
+            severity: warning
+            team: devops

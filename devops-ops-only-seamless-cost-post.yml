@@ -1,0 +1,32 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-ops-only-seamless-cost-post"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsOpsOnly"
+      rules:
+        - alert: "SeamlessCostPostFailed"
+          annotations:
+            description: A Job in seamless-cost-post failed in the last 24h. Its name says which CronJob it came from. A `seamless-cost-post-<n>` Job is the daily cost post, so today's post is missing or ends with a failure line. A `seamless-cost-post-cache-check-<n>` Job is the 15-minute Bedrock cache check, so cache-miss alerts are not posting. A `seamless-cost-post-weekly-review-<n>` Job is the Tuesday Bedrock usage review, so this week's review is missing or ends with a failure line. A `seamless-cost-post-idle-nudge-<n>` Job is the 15-minute idle GPU nudge, so idle hosts are not being posted until a run succeeds (it keeps no state, so that run catches up).
+            runbook: 'Find the failed Job with `kubectl -n seamless-cost-post get jobs` and read `kubectl -n seamless-cost-post logs job/<job-name>`. Once fixed, rerun from the same CronJob: the daily post with `kubectl -n seamless-cost-post create job seamless-cost-post-rerun-<n> --from=cronjob/seamless-cost-post`, the cache check with `kubectl -n seamless-cost-post create job seamless-cost-post-cache-check-rerun-<n> --from=cronjob/seamless-cost-post-cache-check` (or wait for its next 15-minute run), the idle nudge with `kubectl -n seamless-cost-post create job seamless-cost-post-idle-nudge-rerun-<n> --from=cronjob/seamless-cost-post-idle-nudge` (or wait for its next 15-minute run), the weekly review with `kubectl -n seamless-cost-post create job seamless-cost-post-weekly-review-rerun-<n> --from=cronjob/seamless-cost-post-weekly-review` (a rerun after a post went out posts the week again).'
+            summary: A Seamless cost job failed
+          expr: |-
+            max by (cluster, namespace) (
+              (kube_job_status_failed{cluster=~".*", namespace="seamless-cost-post"} > 0)
+                and on(cluster, namespace, job_name)
+                (time() - kube_job_created{cluster=~".*", namespace="seamless-cost-post"} < 86400)
+            )
+          for: 5m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

@@ -1,0 +1,120 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-k-8s-node"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "Node is in NotReady state for 30 minutes"
+          annotations:
+            description: Node {{ $labels.node }} for {{ $labels.region }} is in NotReady state during last 30 minutes in {{ $labels.cluster }} cluster
+            disabled_validation_rules: check-team-label
+            ec2Instance: https://us-west-2.console.aws.amazon.com/ec2/home?region={{ $labels.region }}#Instances:privateDnsName={{ $labels.node }}
+            hostname: '{{ $labels.node }}'
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1670250497/DevOps+Node+is+in+NotReady+state+for+30+minutes
+            summary: Node is in NotReady state for 30 minutes
+          expr: |-
+            count(kube_node_status_condition{job=~"kube-state-metrics.*",condition="Ready",status="true",cluster=~".*" } == 0) by (node, region, cluster, env)
+            * on (node) group_left(group) label_replace(max(kube_node_labels{label_node_kubernetes_io_role!~"ppd-detection-engine-jm-spot|ppd-detection-engine-tm-spot|general-spot",cluster=~".*"}) by (node, label_node_kubernetes_io_role), "group", "$1", "label_node_kubernetes_io_role", "(.*)")
+          for: 30m
+          labels:
+            hermes: "true"
+            service: DevOps
+            severity: warning
+        - alert: "Node is unschedulable for the last hour"
+          annotations:
+            description: Node {{ $labels.node }} for {{ $labels.region }} is unschedulable during the last hour in {{ $labels.cluster }} cluster
+            ec2Instance: https://us-west-2.console.aws.amazon.com/ec2/home?region={{ $labels.region }}#Instances:privateDnsName={{ $labels.node }}
+            hostname: '{{ $labels.node }}'
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/DevOps+Runbooks#Node-is-unschedulable-for-the-last-30-minutes
+            summary: Node is unschedulable for the last hour
+          expr: |-
+            sum(kube_node_spec_unschedulable{cluster=~".*"} == 1) by (cluster, region, node, env)
+          for: 1h
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "Node group has had nodes NotReady many times for the last 4 hours"
+          annotations:
+            description: '{{ $value | humanizePercentage }}% of nodes with role {{ $labels.label_node_kubernetes_io_role }} are NotReady repeatedly because of {{ $labels.condition }} during last 4 hours in {{ $labels.cluster }} cluster (region: {{ $labels.region }})'
+            runbook: Run - `kubectl describe node {{ $labels.node }} | less` for additional details
+            summary: Node group has had nodes NotReady many times for the last 4 hours
+          expr: |-
+            (
+              sum(avg_over_time(kube_node_status_condition{condition!="Ready", status="true",cluster=~".*"}[4h])
+                * on (node) group_left (label_node_kubernetes_io_role) max(kube_node_labels{cluster=~".*"}) by (node, label_node_kubernetes_io_role)
+              ) by (label_node_kubernetes_io_role, cluster, condition, region)
+              / on(label_node_kubernetes_io_role, cluster, region) group_left()
+              count(kube_node_status_condition{condition="Ready", status="true",cluster=~".*"}
+                * on (node) group_left (label_node_kubernetes_io_role) max(kube_node_labels{cluster=~".*"}) by (node, label_node_kubernetes_io_role)
+              ) by (label_node_kubernetes_io_role, cluster, region)
+            ) > 0.15
+          for: 4h
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "Node is running with low number of max_pods capacity"
+          annotations:
+            description: 'Nodes with role {{ $labels.label_node_kubernetes_io_role }} and of type : {{ $labels.label_node_kubernetes_io_instance_type }} is configured with low number of max_pods : {{ $value }} in {{ $labels.cluster }} cluster. We have 6 daemonsets per node and smaller instances will result in compute wastage.'
+            runbook: Consult with team and FinOps to replace this instance with a bigger instance
+            summary: Node is running with low number of max_pods capacity
+          expr: |-
+            sum(kube_node_status_allocatable{node!~"fargate.*", resource="pods",cluster=~".*"}) by (node,cluster)
+            * on (node) group_left(label_node_kubernetes_io_role, label_node_kubernetes_io_instance_type)
+            sum(kube_node_labels{label_node_kubernetes_io_role!~"monitoring|infrastructure",cluster=~".*"}) by (node, label_node_kubernetes_io_instance_type, label_node_kubernetes_io_role) < 40
+          for: 1h
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "Node group has many nodes with unknown Ready condition many times for the last 15 minutes"
+          annotations:
+            description: '{{ $value | humanizePercentage }}% of nodes with role {{ $labels.label_node_kubernetes_io_role }} are repeatedly having an unknown Ready condition during last 15 minutes in {{ $labels.cluster }} cluster (region: {{ $labels.region }})'
+            runbook: Run - `kubectl get nodes -o wide` to check node status, then `kubectl describe node <node-name>` for additional details
+            summary: Node group has many nodes with unknown Ready condition many times for the last 15 minutes
+          expr: |-
+            (
+              sum(avg_over_time(kube_node_status_condition{condition="Ready", status="unknown",cluster=~".*"}[15m])
+                * on (node) group_left (label_node_kubernetes_io_role) max(kube_node_labels{cluster=~".*"}) by (node, label_node_kubernetes_io_role)
+              ) by (label_node_kubernetes_io_role, cluster, region)
+              / on(label_node_kubernetes_io_role, cluster, region) group_left()
+              count(kube_node_status_condition{condition="Ready", status="true",cluster=~".*"}
+                * on (node) group_left (label_node_kubernetes_io_role) max(kube_node_labels{cluster=~".*"}) by (node, label_node_kubernetes_io_role)
+              ) by (label_node_kubernetes_io_role, cluster, region)
+            ) > 0.30
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "Node group has many nodes with unknown Ready condition many times for the last 4 hours"
+          annotations:
+            description: '{{ $value | humanizePercentage }}% of nodes with role {{ $labels.label_node_kubernetes_io_role }} are repeatedly having an unknown Ready condition during last 4 hours in {{ $labels.cluster }} cluster (region: {{ $labels.region }})'
+            runbook: Run - `kubectl get nodes -o wide` to check node status, then `kubectl describe node <node-name>` for additional details
+            summary: Node group has many nodes with unknown Ready condition many times for the last 4 hours
+          expr: |-
+            (
+              sum(avg_over_time(kube_node_status_condition{condition="Ready", status="unknown",cluster=~".*"}[4h])
+                * on (node) group_left (label_node_kubernetes_io_role) max(kube_node_labels{cluster=~".*"}) by (node, label_node_kubernetes_io_role)
+              ) by (label_node_kubernetes_io_role, cluster, region)
+              / on(label_node_kubernetes_io_role, cluster, region) group_left()
+              count(kube_node_status_condition{condition="Ready", status="true",cluster=~".*"}
+                * on (node) group_left (label_node_kubernetes_io_role) max(kube_node_labels{cluster=~".*"}) by (node, label_node_kubernetes_io_role)
+              ) by (label_node_kubernetes_io_role, cluster, region)
+            ) > 0.15
+          for: 4h
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops

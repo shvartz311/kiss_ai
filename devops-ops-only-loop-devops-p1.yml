@@ -1,0 +1,45 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-ops-only-loop-devops-p1"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsOpsOnly"
+      rules:
+        - alert: "LoopDevopsP1Restarting"
+          annotations:
+            description: Container p1 of pod {{ $labels.pod }} in namespace loop restarted in the last 30 minutes. Its liveness probe restarts it after 15 minutes with no good pass, so DevOps PagerDuty incidents of that window got no first-look brief from Loop. On-call is not affected otherwise, the pages themselves do not depend on it.
+            runbook: 'Read why with `kubectl -n loop logs deploy/loop-devops-p1 --previous | tail -50` and `kubectl -n loop describe pod <pod>` (OOMKilled or a failed liveness probe). A line "P1 is paused" means a posted note was not read back: check the incident it names, then `kubectl -n loop exec deploy/loop-devops-p1 -- /home/sorcar/kiss_ai/.venv/bin/python /home/sorcar/loop/devops/shadow.py resume --runbook P1`. Errors from api.pagerduty.com or Bedrock mean the pass cannot read or write; the pod picks up by itself once they answer. To stop the notes, `kubectl -n loop create configmap loop-devops-paused --from-literal=paused=true` (hunters-ai/loop devops/README.md).'
+            summary: The Loop DevOps P1 pod restarted, new pages may be getting no brief
+          expr: |-
+            max by (cluster, namespace, pod, container) (
+              increase(kube_pod_container_status_restarts_total{cluster=~".*", namespace="loop", pod=~"loop-devops-p1-.*", container="p1"}[30m]) > 0
+            )
+          for: 0s
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "LoopDevopsP1NotReady"
+          annotations:
+            description: Deployment loop/loop-devops-p1 has fewer available replicas than it asks for. New DevOps PagerDuty incidents get no first-look brief from Loop until it is back. On-call is not affected otherwise, the pages themselves do not depend on it.
+            runbook: Run `kubectl -n loop get pods -l app.kubernetes.io/name=loop-devops-p1 -o wide` and `kubectl -n loop describe pod <pod>`. A Pending pod with a FailedAttachVolume or Multi-Attach event is waiting for the EBS volume of PVC loop-devops-shadow, which the daily CronJob pod also mounts; a Pending pod with no node is waiting for a node in that volume's zone; ImagePullBackOff means the image tag in k8s/loop-devops-shadow.yaml is not in ECR; CreateContainerConfigError means the Secret loop-devops-shadow lacks a key (see its ExternalSecret). `kubectl -n loop rollout restart deploy/loop-devops-p1` recreates the pod; its state is on the PVC.
+            summary: The Loop DevOps P1 pod has not been available for 10 minutes
+          expr: |-
+            max by (cluster, namespace, deployment) (
+              kube_deployment_status_replicas_available{cluster=~".*", namespace="loop", deployment="loop-devops-p1"}
+                < kube_deployment_spec_replicas{cluster=~".*", namespace="loop", deployment="loop-devops-p1"}
+            )
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

@@ -1,0 +1,40 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-argocd-cluster"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "ArgoCD cluster is unhealthy"
+          annotations:
+            description: ArgoCD is unable to connect to the cluster {{ $labels.server }}
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook#ArgoCD-cluster-is-unhealthy
+            summary: ArgoCD cluster is unhealthy
+          expr: |-
+            sum(argocd_cluster_connection_status{cluster=~".*"}) by (server,cluster) == 0
+          for: 5m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ArgoCD cluster is unhealthy"
+          annotations:
+            description: ArgoCD is unable to connect to the cluster {{ $labels.server }}
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook#ArgoCD-cluster-is-unhealthy
+            summary: ArgoCD cluster is unhealthy
+          expr: |-
+            sum(argocd_cluster_connection_status{cluster=~".*"}) by (server,cluster) == 0
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops

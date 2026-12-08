@@ -1,0 +1,43 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-primary-clusters-only-metrics-uptime"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsPrimaryClustersOnly"
+      rules:
+        - alert: "AbsentMetrics"
+          annotations:
+            description: alertmanager metrics is not being scraped for 15 minutes, this indicates that the scrape target or actual target is down.
+            runbook: check if the alertmanager is up and running, check if the alertmanager is being scraped by prometheus
+            summary: alertmanager metrics are absent in the last 15 minutes
+          expr: |-
+            absent(alertmanager_notifications_total{cluster=~".*"})
+          for: 15m
+          labels:
+            absent_metric: alertmanager_notifications_total
+            cluster: test-cluster
+            region: test-region
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "No metrics from ArgoCD Image Updater"
+          annotations:
+            description: No metrics from ArgoCD Image Updater during last 10 minutes
+            runbook: Seems that Image Updater is broken or down.
+            summary: No metrics from ArgoCD Image Updater
+          expr: |-
+            absent(argocd_image_updater_images_errors_total{cluster=~".*"})
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

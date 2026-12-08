@@ -1,0 +1,47 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-aws-sts"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "AWSSTSIRSAFailuresAcrossServices"
+          annotations:
+            description: AssumeRoleWithWebIdentity failures were detected in at least three services in the same cluster. This may indicate an AWS STS incident or another shared IRSA dependency failure.
+            runbook: Check AWS Health for an STS incident, inspect affected services and error details, and avoid restarting workloads because existing AWS credential sessions may remain valid.
+            summary: AWS STS IRSA failures are affecting multiple services
+          expr: |-
+            count by (cluster) (
+              (
+                sum by (cluster, service_name) (
+                  label_replace(
+                    increase(
+                      calls_total{
+                        k8s_cluster_name=~".*",
+                        span_kind="SPAN_KIND_CLIENT",
+                        span_name=~"(?i).*AssumeRoleWithWebIdentity.*",
+                        status_code="STATUS_CODE_ERROR"
+                      }[5m]
+                    ),
+                    "cluster", "$1", "k8s_cluster_name", "(.*)"
+                  )
+                )
+              ) > 0
+            ) >= 3
+          for: 2m
+          labels:
+            dependency: aws-sts
+            region: test-region
+            scope: cluster
+            service: DevOps
+            severity: warning
+            team: devops

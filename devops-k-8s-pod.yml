@@ -1,0 +1,168 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-k-8s-pod"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "KubePodNotRunning"
+          annotations:
+            description: Pod '{{$labels.pod }}' in Namespace '{{$labels.namespace }}' is in state '{{$labels.reason }}' for more than 10 minutes.
+            runbook: Run - `kubectl describe pod '{{$labels.pod }}' -n '{{$labels.namespace }}' | less` for additional details.
+            summary: KubePodNotRunning
+          expr: |-
+            max by (reason, namespace, pod, cluster, region)(max_over_time(kube_pod_container_status_waiting_reason{namespace=~"monitoring|cert-manager|argocd|keda|devops|finout|goldilocks|configuration|warden",pod!~".*(unified|aws-subnet|node|fluentd|finout-mapping|customer-metrics-collector|exporter-job).*",cluster=~".*"}[5m])) >=1
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "KubePodNotReady"
+          annotations:
+            Pod: '{{ $labels.pod }}'
+            description: Pod '{{$labels.pod }}' in Namespace '{{$labels.namespace }}' has been in a non-ready state for more than 10 minutes.
+            runbook: Run - `kubectl get pod '{{$labels.pod }}' | less` for additional details.
+            summary: KubePodNotReady
+          expr: |-
+            max by(namespace, pod, cluster, region) (
+              kube_pod_status_phase{
+                phase=~"Pending|Unknown|Failed",
+                namespace=~"monitoring|cert-manager|argocd|keda|devops|finout|goldilocks|configuration|warden",
+                pod!~".*(content-kpis|unified|aws-subnet|node-exporter|finout-mapping|customer-metrics-collector|exporter-job).*",
+                cluster=~".*"
+              }
+            ) > 0
+            and on(pod, namespace, cluster)
+            (max by(pod, namespace, cluster) (kube_pod_status_reason{reason!="Evicted", cluster=~".*"}) == 1)
+          for: 10m
+          labels:
+            cluster: test-cluster
+            region: test-region
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "KubePodOOM"
+          annotations:
+            Pod: '{{ $labels.pod }}'
+            description: Pod '{{$labels.pod }}' in Namespace '{{$labels.namespace }}' was OOM killed in the last 15 minutes.
+            runbook: Run - `kubectl get pod '{{$labels.pod }}' | less` for additional details.
+            summary: KubePodOOM
+          expr: |-
+            max without (instance, endpoint, uid, job) (min_over_time(kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace=~"monitoring|cert-manager|argocd|keda|devops|finout|goldilocks|configuration|warden",pod!~".*(unified|aws-subnet|node-exporter|coralogix-fluentd|kube-state-metrics-pod).*",cluster=~".*"}[15m])) == 1
+            and ignoring (reason)
+            max without (instance, endpoint, uid, job) (increase(kube_pod_container_status_restarts_total{namespace=~"monitoring|cert-manager|argocd|keda|devops|finout|goldilocks|configuration|warden",pod!~".*(unified|aws-subnet|node-exporter|coralogix-fluentd|kube-state-metrics-pod).*",cluster=~".*"}[15m])) >= 1
+          for: 0s
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "MonitoringDaemonsetKubePodOOM"
+          annotations:
+            Pod: '{{ $labels.pod }}'
+            description: Pod '{{$labels.pod }}' in Namespace '{{$labels.namespace }}' Pod has been OOM killed {{ $value }} times in last 10 minutes.
+            runbook: Run - `kubectl get pod '{{$labels.pod }}' | less` for additional details.
+            summary: MonitoringDaemonsetKubePodOOM
+          expr: |-
+            min_over_time(kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace=~"monitoring",pod=~".*(coralogix-fluentd|node-exporter|kube-state-metrics-pod).*",cluster=~".*"}[15m]) == 1
+            and ignoring (reason)
+            increase(kube_pod_container_status_restarts_total{namespace=~"monitoring",pod=~".*(coralogix-fluentd|node-exporter|kube-state-metrics-pod).*",cluster=~".*"}[15m]) >= 5
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "DataPipelineKubePodNotReady"
+          annotations:
+            description: Namespace '{{$labels.namespace }}' has more than 20 pods in '{{$labels.phase }}' phase for more than 10 minutes, and they are not all on one node.
+            runbook: Run - `kubectl get pods -n '{{$labels.namespace }}' --field-selector=status.phase='{{$labels.phase }}'` for additional details.
+            summary: DataPipelineKubePodNotReady
+          expr: |-
+            count by(namespace, cluster, region, phase) (
+              kube_pod_status_phase{phase=~"Pending|Unknown",namespace=~"detectors|spark-jobs|etls|automatic-drilldown|entity-investigation|lead-gateway|leads-scoring",cluster=~".*"} == 1
+                and on(namespace, pod, cluster, phase)
+                (max_over_time(kube_pod_status_phase{phase=~"Pending|Unknown",namespace=~"detectors|spark-jobs|etls|automatic-drilldown|entity-investigation|lead-gateway|leads-scoring",cluster=~".*"}[5m] offset 10m) == 1)
+            ) > 20
+            unless on(namespace, cluster, region, phase) (
+              max by(namespace, cluster, region, phase) (
+                count by(namespace, cluster, region, phase, node) (
+                  (
+                    kube_pod_status_phase{phase=~"Pending|Unknown",namespace=~"detectors|spark-jobs|etls|automatic-drilldown|entity-investigation|lead-gateway|leads-scoring",cluster=~".*"} == 1
+                    and on(namespace, pod, cluster, phase)
+                    (max_over_time(kube_pod_status_phase{phase=~"Pending|Unknown",namespace=~"detectors|spark-jobs|etls|automatic-drilldown|entity-investigation|lead-gateway|leads-scoring",cluster=~".*"}[5m] offset 10m) == 1)
+                  )
+                  * on(namespace, pod, cluster) group_left(node)
+                  topk by(namespace, pod, cluster) (1, kube_pod_info{node!="",cluster=~".*"})
+                )
+              )
+              == on(namespace, cluster, region, phase)
+              count by(namespace, cluster, region, phase) (
+                kube_pod_status_phase{phase=~"Pending|Unknown",namespace=~"detectors|spark-jobs|etls|automatic-drilldown|entity-investigation|lead-gateway|leads-scoring",cluster=~".*"} == 1
+                and on(namespace, pod, cluster, phase)
+                (max_over_time(kube_pod_status_phase{phase=~"Pending|Unknown",namespace=~"detectors|spark-jobs|etls|automatic-drilldown|entity-investigation|lead-gateway|leads-scoring",cluster=~".*"}[5m] offset 10m) == 1)
+              )
+            )
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "DataPipelineKubePodNotReady"
+          annotations:
+            description: Namespace '{{$labels.namespace }}' has more than 20 pods in '{{$labels.phase }}' phase for more than 20 minutes, and they are not all on one node.
+            runbook: Run - `kubectl get pods -n '{{$labels.namespace }}' --field-selector=status.phase='{{$labels.phase }}'` for additional details.
+            summary: DataPipelineKubePodNotReady
+          expr: |-
+            count by(namespace, cluster, region, phase) (
+              kube_pod_status_phase{phase=~"Pending|Unknown",namespace=~"detectors|spark-jobs|etls|automatic-drilldown|entity-investigation|lead-gateway|leads-scoring",cluster=~".*"} == 1
+                and on(namespace, pod, cluster, phase)
+                (max_over_time(kube_pod_status_phase{phase=~"Pending|Unknown",namespace=~"detectors|spark-jobs|etls|automatic-drilldown|entity-investigation|lead-gateway|leads-scoring",cluster=~".*"}[5m] offset 20m) == 1)
+            ) > 20
+            unless on(namespace, cluster, region, phase) (
+              max by(namespace, cluster, region, phase) (
+                count by(namespace, cluster, region, phase, node) (
+                  (
+                    kube_pod_status_phase{phase=~"Pending|Unknown",namespace=~"detectors|spark-jobs|etls|automatic-drilldown|entity-investigation|lead-gateway|leads-scoring",cluster=~".*"} == 1
+                    and on(namespace, pod, cluster, phase)
+                    (max_over_time(kube_pod_status_phase{phase=~"Pending|Unknown",namespace=~"detectors|spark-jobs|etls|automatic-drilldown|entity-investigation|lead-gateway|leads-scoring",cluster=~".*"}[5m] offset 20m) == 1)
+                  )
+                  * on(namespace, pod, cluster) group_left(node)
+                  topk by(namespace, pod, cluster) (1, kube_pod_info{node!="",cluster=~".*"})
+                )
+              )
+              == on(namespace, cluster, region, phase)
+              count by(namespace, cluster, region, phase) (
+                kube_pod_status_phase{phase=~"Pending|Unknown",namespace=~"detectors|spark-jobs|etls|automatic-drilldown|entity-investigation|lead-gateway|leads-scoring",cluster=~".*"} == 1
+                and on(namespace, pod, cluster, phase)
+                (max_over_time(kube_pod_status_phase{phase=~"Pending|Unknown",namespace=~"detectors|spark-jobs|etls|automatic-drilldown|entity-investigation|lead-gateway|leads-scoring",cluster=~".*"}[5m] offset 20m) == 1)
+              )
+            )
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "Kube Pod Pending"
+          annotations:
+            description: Pod '{{$labels.pod }}' in Namespace '{{$labels.namespace }}' has been in Pending state for more than 30 minutes.
+            runbook: Run - `kubectl get pod -o yaml '{{$labels.pod }}' | less` for additional details.
+            summary: Kube Pod Pending
+          expr: |-
+            sum(kube_pod_status_phase{phase="Pending",pod!~".*(staging|test|canary).*",namespace!~"rundeck|spark-jobs|ninja-infra",cluster=~".*"}) by (cluster, namespace, pod, region) == 1
+            unless
+            sum(kube_pod_deletion_timestamp{pod!~".*(staging|test|canary).*",namespace!~"rundeck|spark-jobs|ninja-infra",cluster=~".*"}) by (cluster, namespace, pod, region)
+            unless on (cluster, namespace, pod)
+            kube_pod_labels{label_hunters_ai_workload_class="preview",cluster=~".*"}
+          for: 30m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops

@@ -1,0 +1,33 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-primary-clusters-only-alternat"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsPrimaryClustersOnly"
+      rules:
+        - alert: "NatGateway Usage for more than 30 mins"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/#/grafana/d/hvX6iigSz/alternat?orgId=4&var-cluster={{ $labels.cluster }}&var-az=All&var-vpc={{ $labels.tag_Vpc }}&from=now-1h&to=now
+            description: "Traffic has moved from alterNAT to NAT Gateway. There might be some problem at Alternat. A NAT Gateway has had traffic for the last 5 minutes.\nNAT Gateway is far more expensive than alterNAT so this should be resolved quickly to save money. When we scrape these metrics, they get averaged every 5 minutes.\nIt typically takes 5 minutes to switch back from NAT Gateway to alterNAT, but this will look like longer in the metrics so we alert on 30 minutes. \nAdditionally, long-running connections do not switch from NAT Gateway to alterNAT part way through so it takes a few minutes to actually go down to zero.\nYou can check on the bottom of the Grafana dashboard to see if this was expected since alterNAT restarts every 2 weeks."
+            disabled_validation_rules: check-team-label
+            ec2Instance: https://us-west-2.console.aws.amazon.com/ec2/home?region={{ $labels.region }}#Instances:vpcId={{ $labels.tag_Vpc }};tag:Name={{ $labels.tag_Name }}
+            natGatewayUrl: https://us-west-2.console.aws.amazon.com/vpcconsole/home?region={{ $labels.region }}#NatGatewayDetails:natGatewayId={{ $labels.dimension_NatGatewayId }}
+            routeTables: https://us-west-2.console.aws.amazon.com/vpcconsole/home?region=us-west-2#RouteTables:vpcId={{ $labels.tag_Vpc }};tag:Name=:private-{{ $labels.region }}
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1672773633/DevOps+NatGateway+Usage+for+more+than+30+mins
+            rundeck_job: http://rundeck.internal.hntrsops.com/project/AWS/job/show/248c9229-23b0-4b5a-9894-b5ff5db578fe?opt.cluster_name={{$labels.cluster}}&opt.nat_gw_id={{$labels.dimension_NatGatewayId}}&opt.region={{$labels.region}}
+            summary: NatGateway Usage for more than 30 mins
+          expr: "(\n  sum(aws_natgateway_bytes_out_to_source_average{cluster=~\".*\"}) by (dimension_NatGatewayId, name)\n  + \n  sum(aws_natgateway_bytes_out_to_destination_average{cluster=~\".*\"}) by (dimension_NatGatewayId, name)\n) * 8 / 60\n+ on (name) group_left(tag_Name, tag_Vpc, cluster,region) \nsum without (pod, instance) (aws_natgateway_info{tag_Name=~\"alternat.*\",cluster=~\".*\"}) > 50000000"
+          for: 30m
+          labels:
+            hermes: "true"
+            service: DevOps
+            severity: warning

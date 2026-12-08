@@ -1,0 +1,27 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-nodeport"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "High NodePort count"
+          annotations:
+            description: An unusually large number of NodePort and LoadBalancer services have been created. Only 2768 total node ports are available (30000-32767) so we should avoid exhausting them.
+            summary: High NodePort count
+          expr: |-
+            count(kube_service_spec_type{type=~"NodePort|LoadBalancer", cluster=~".*" }) by (cluster, region, env) > 1000
+          for: 5m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops

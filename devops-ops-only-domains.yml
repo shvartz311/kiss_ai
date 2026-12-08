@@ -1,0 +1,81 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-ops-only-domains"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsOpsOnly"
+      rules:
+        - alert: "DomainExpiresWithin45Days"
+          annotations:
+            description: 'The registration of {{ $labels.domain }} expires in {{ $value }} days. When it lapses the registrar parks the domain: its nameservers are swapped and everything under it stops resolving.'
+            runbook: Ask IT to renew it and to turn on auto-renew. Namecheap holds hunters.ai, preview-hunters.ai and hunters.security; GoDaddy holds hntrsops.com and seamlesslabs.ai. Check the date with `curl -sL https://rdap.org/domain/<domain>` (the event with eventAction expiration). The alert clears within about two hours of the renewal.
+            summary: A domain registration expires in less than 45 days
+          expr: |-
+            (45 > max by (cluster, domain) (domain_expiry_days{cluster=~".*"}) >= 14)
+              and on(cluster, domain) (domain_probe_success{cluster=~".*"} == 1)
+          for: 1h
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "DomainExpiresWithin14Days"
+          annotations:
+            description: 'The registration of {{ $labels.domain }} expires in {{ $value }} days (negative means it already has). When it lapses the registrar parks the domain: its nameservers are swapped and everything under it stops resolving.'
+            runbook: Get IT to renew it today and to turn on auto-renew. Namecheap holds hunters.ai, preview-hunters.ai and hunters.security; GoDaddy holds hntrsops.com and seamlesslabs.ai. Check the date with `curl -sL https://rdap.org/domain/<domain>` (the event with eventAction expiration). The alert clears within about two hours of the renewal.
+            summary: A domain registration expires in less than 14 days
+          expr: |-
+            (max by (cluster, domain) (domain_expiry_days{cluster=~".*"}) < 14)
+              and on(cluster, domain) (domain_probe_success{cluster=~".*"} == 1)
+          for: 1h
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "DomainExpiryCheckNotWorking"
+          annotations:
+            description: '{{ if $labels.domain }}The expiry lookup for {{ $labels.domain }} has been failing{{ else }}There have been no domain-exporter metrics{{ end }} for 6 hours, so the expiry alerts cannot fire.'
+            runbook: Read `kubectl -n monitoring logs deploy/domain-exporter-us-west-2-ops` on the ops cluster. The exporter asks the registry over RDAP, and upstream (caarlos0/domain_exporter) is archived, so a registry that changes its RDAP endpoint needs a replacement exporter. With no metrics at all, check the ArgoCD app domain-exporter-us-west-2-ops and its ServiceMonitor.
+            summary: The domain expiry check is not working
+          expr: |-
+            max by (cluster, domain) (domain_probe_success{cluster=~".*"}) == 0
+              or absent(domain_probe_success{cluster=~".*"})
+          for: 6h
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "DomainNameserversChanged"
+          annotations:
+            description: The NS records of {{ $labels.domain }} no longer point at our DNS provider (Route 53, or Cloudflare for seamlesslabs.ai), or the domain no longer resolves. This is what a registrar does when it parks an expired domain, and it takes down everything under the domain.
+            runbook: Compare `dig NS <domain> @8.8.8.8` with the NS record of the hosted zone. If the registrar swapped them, check the expiry with `curl -sL https://rdap.org/domain/<domain>` and ask IT to renew the domain (Namecheap for hunters.ai, preview-hunters.ai and hunters.security; GoDaddy for hntrsops.com and seamlesslabs.ai). If we moved the zone on purpose, update the regexp of the dns_ns_* module in helm-charts blackbox-exporter/values-custom-ops-us-west-2a.yaml.
+            summary: The nameservers of a domain are not the ones we expect
+          expr: |-
+            (max by (cluster, domain) (probe_dns_query_succeeded{cluster=~".*", target=~"nameservers-.+"}) == 1)
+              and on(cluster, domain) (probe_success{cluster=~".*", target=~"nameservers-.+"} == 0)
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "DomainNameserverCheckNotWorking"
+          annotations:
+            description: '{{ if $labels.domain }}The nameserver probe for {{ $labels.domain }} has had no answer from its resolver (8.8.8.8){{ else }}There have been no nameserver probe metrics{{ end }} for an hour, so a nameserver change would go unnoticed.'
+            runbook: On the ops cluster, read the logs of the blackbox exporter pod blackbox-exporter-us-west-2-ops-prometheus-blackbox-exporter and check that it can reach 8.8.8.8 on TCP 53. With no probe metrics at all, check the ArgoCD app blackbox-exporter-us-west-2-ops and its nameservers-* ServiceMonitors.
+            summary: The domain nameserver check is not working
+          expr: |-
+            max by (cluster, domain) (probe_dns_query_succeeded{cluster=~".*", target=~"nameservers-.+"}) == 0
+              or absent(probe_dns_query_succeeded{cluster=~".*", target=~"nameservers-.+"})
+          for: 1h
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

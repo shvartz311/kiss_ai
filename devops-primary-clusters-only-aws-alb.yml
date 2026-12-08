@@ -1,0 +1,70 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-primary-clusters-only-aws-alb"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsPrimaryClustersOnly"
+      rules:
+        - alert: "CM LB High 5xx errors"
+          annotations:
+            alb_name: '{{$labels.dimension_LoadBalancer}}'
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/jjFFZASSz/configuration-manager
+            description: ALB 5xx error ratio above 1% for {{ $labels.dimension_LoadBalancer }} in {{ $labels.cluster }} for 15min
+            runbook: kubectl logs -l app=nginx-router -n configuration -c nginx
+            summary: CM LB High 5xx errors
+          expr: |-
+            (
+              sum(aws_applicationelb_httpcode_elb_5_xx_count_sum{dimension_LoadBalancer=~".*configur.*",cluster=~".*"}) by (region, cluster, dimension_LoadBalancer, env)
+              /
+              sum(aws_applicationelb_request_count_sum{dimension_LoadBalancer=~".*configur.*",cluster=~".*"}) by (region, cluster, dimension_LoadBalancer, env)
+            ) > 0.01
+            and
+            sum(aws_applicationelb_request_count_sum{dimension_LoadBalancer=~".*configur.*",cluster=~".*"}) by (region, cluster, dimension_LoadBalancer, env) > 100
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "CM LB High 4xx errors"
+          annotations:
+            alb_name: '{{$labels.dimension_LoadBalancer}}'
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/jjFFZASSz/configuration-manager
+            description: ALB 4xx error ratio above 5% for {{ $labels.dimension_LoadBalancer }} in {{ $labels.cluster }} for 15min
+            runbook: kubectl logs -l app=nginx-router -n configuration -c nginx
+            summary: CM LB High 4xx errors
+          expr: |-
+            (
+              sum(aws_applicationelb_httpcode_elb_4_xx_count_sum{dimension_LoadBalancer=~".*configur.*",cluster=~".*"}) by (region, cluster, dimension_LoadBalancer, env)
+              /
+              sum(aws_applicationelb_request_count_sum{dimension_LoadBalancer=~".*configur.*",cluster=~".*"}) by (region, cluster, dimension_LoadBalancer, env)
+            ) > 0.05
+            and
+            sum(aws_applicationelb_request_count_sum{dimension_LoadBalancer=~".*configur.*",cluster=~".*"}) by (region, cluster, dimension_LoadBalancer, env) > 100
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "CM LB Zero connections"
+          annotations:
+            alb_name: '{{$labels.dimension_LoadBalancer}}'
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/jjFFZASSz/configuration-manager
+            description: ALB Zero connections for {{ $labels.dimension_LoadBalancer }} in {{ $labels.cluster }} for 10min
+            runbook: kubectl logs -l app=nginx-router -n configuration -c nginx
+            summary: CM LB Zero connections
+          expr: |-
+            sum(aws_applicationelb_active_connection_count_average{dimension_LoadBalancer=~".*configur.*",cluster=~".*"}) by (region, cluster, dimension_LoadBalancer, env) < 1
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops

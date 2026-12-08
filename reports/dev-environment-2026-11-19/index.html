@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The dev environment: what is built as pull requests, what is left, what needs your word (19 Nov 2026)</title>
+<style>
+  body { font: 15px/1.55 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #1c1f23; max-width: 1000px; margin: 32px auto; padding: 0 20px; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  h2 { font-size: 19px; margin-top: 38px; border-bottom: 1px solid #d8dce1; padding-bottom: 4px; }
+  h3 { font-size: 16px; margin-top: 24px; }
+  table { border-collapse: collapse; margin: 12px 0; width: 100%; }
+  th, td { border: 1px solid #d8dce1; padding: 6px 9px; text-align: left; vertical-align: top; }
+  th { background: #f3f5f7; }
+  td.n { text-align: right; white-space: nowrap; }
+  code { background: #f3f5f7; padding: 1px 4px; border-radius: 3px; font-size: 13px; }
+  .note { border-left: 4px solid #9a6b00; background: #fbf6ea; padding: 8px 12px; margin: 14px 0; }
+  .bad { border-left: 4px solid #a3222d; background: #fbeeee; padding: 8px 12px; margin: 14px 0; }
+  .ok { border-left: 4px solid #2c7a4b; background: #eef7f1; padding: 8px 12px; margin: 14px 0; }
+  .sub { color: #5a6270; }
+  figure { margin: 16px 0; }
+  figcaption { color: #5a6270; font-size: 13px; margin-top: 4px; }
+  svg text { font: 12.5px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+</style>
+</head>
+<body>
+
+<h1>The dev environment: built as pull requests, not yet applied</h1>
+<p class="sub">Written Thu 19 Nov 2026, 06:15 Israel time (Wed 18 Nov, 20:15 Pacific). The account is Hunters Development, AWS account 509504261109, region us-west-2. Nothing in this report has been merged or applied. Everything is a draft pull request or a file waiting for a person.</p>
+
+<div class="note"><b>The short version.</b> Ten draft pull requests now hold the base of a real development environment: the databases, the buckets, a general CI role, the Argo CD setup that can deploy the product, automatic tagging, a Config Manager for dev, and the last step that opens the account to everyone. Each one was planned against the real account by env0 (the service that applies our Terraform), then reviewed by a second, independent agent, and the findings were fixed. What is not there yet: the product itself running in dev, the CI change in each of the 35 repositories, and the Snowflake account, which a person has to create. Five things need your decision, listed in section 7.</div>
+
+<h2>1. What the account will hold once these merge</h2>
+
+<figure>
+<svg viewBox="0 0 960 430" width="100%" role="img" aria-label="What the dev account holds after the pull requests">
+  <rect x="10" y="10" width="940" height="410" fill="#fafbfc" stroke="#c9ced6"/>
+  <text x="22" y="30" font-weight="600">Hunters Development (509504261109), us-west-2</text>
+
+  <rect x="24" y="48" width="205" height="150" fill="#eef3fb" stroke="#6b8fc9"/>
+  <text x="34" y="68" font-weight="600">People (last step, #11123)</text>
+  <text x="34" y="90">RnD Department (28 active)</text>
+  <text x="34" y="108">Seamless-MTV (11)</text>
+  <text x="34" y="126">DevOps (today, only these)</text>
+  <text x="34" y="150">sign-in role dev_poweruser:</text>
+  <text x="34" y="168">admin inside the account,</text>
+  <text x="34" y="186">platform parts locked</text>
+
+  <rect x="250" y="48" width="330" height="150" fill="#eef7f1" stroke="#5aa27a"/>
+  <text x="260" y="68" font-weight="600">Cluster hunters-dev-eks (exists)</text>
+  <text x="260" y="90">Argo CD: project "developers" (exists)</text>
+  <text x="260" y="108">+ project "platform" for shared services (#11120)</text>
+  <text x="260" y="126">+ cert-manager, KEDA, Prometheus kinds (#11120)</text>
+  <text x="260" y="144">+ Config Manager for dev (helm-charts #4421)</text>
+  <text x="260" y="162">+ labels on what people create (#11121)</text>
+  <text x="260" y="186">namespaces: sandbox, test-*, ci-deploy</text>
+
+  <rect x="600" y="48" width="335" height="150" fill="#fbf6ea" stroke="#c79a3a"/>
+  <text x="610" y="68" font-weight="600">Data stores (#11118)</text>
+  <text x="610" y="90">Postgres dev-hunting-pipeline (tenant databases)</text>
+  <text x="610" y="108">Postgres dev-shared (6 services, Config Manager)</text>
+  <text x="610" y="126">Valkey x2, DocumentDB, Kafka (3 brokers)</text>
+  <text x="610" y="144">10 DynamoDB tables</text>
+  <text x="610" y="168">about 283 USD a month at list price</text>
+
+  <rect x="24" y="216" width="290" height="190" fill="#f6f1fb" stroke="#9a7bc4"/>
+  <text x="34" y="236" font-weight="600">CI (#11117)</text>
+  <text x="34" y="258">role platform/circleci-dev: any branch of</text>
+  <text x="34" y="276">any hunters-ai repo, forks refused</text>
+  <text x="34" y="294">30 more image repository names (102 total)</text>
+  <text x="34" y="312">bucket for CI files, secrets under ci/</text>
+  <text x="34" y="330">deploys into test-* and ci-deploy only</text>
+  <text x="34" y="360" fill="#a3222d">not yet: the change in each repo's</text>
+  <text x="34" y="378" fill="#a3222d">CircleCI config (35 repos, 5 first)</text>
+
+  <rect x="334" y="216" width="290" height="190" fill="#eef3fb" stroke="#6b8fc9"/>
+  <text x="344" y="236" font-weight="600">Buckets and data area (#11119)</text>
+  <text x="344" y="258">11 fixed buckets hunters-dev-...-509504261109</text>
+  <text x="344" y="276">seed bucket: dumps arriving from prod</text>
+  <text x="344" y="294">Iceberg bucket, Glue database, Athena group</text>
+  <text x="344" y="312">role for Snowflake (made once Snowflake exists)</text>
+  <text x="344" y="330">Config Manager: 2 topics, 2 roles</text>
+  <text x="344" y="360" fill="#a3222d">not yet: the Snowflake account HUNTERS_DEV</text>
+  <text x="344" y="378" fill="#a3222d">(a person runs the SQL, section 5)</text>
+
+  <rect x="644" y="216" width="291" height="190" fill="#eef7f1" stroke="#5aa27a"/>
+  <text x="654" y="236" font-weight="600">Guard rails</text>
+  <text x="654" y="258">automatic tags: env, team, app, Owner</text>
+  <text x="654" y="276">(#11121 dev, #11122 team lookup)</text>
+  <text x="654" y="294">boundary: nobody edits the tagger or reads</text>
+  <text x="654" y="312">Argo CD's GitHub keys (#11124)</text>
+  <text x="654" y="330">weekly report of untagged resources</text>
+  <text x="654" y="360" fill="#a3222d">not yet: a spend budget and alert</text>
+  <text x="654" y="378" fill="#a3222d">for the account</text>
+</svg>
+<figcaption>Black text is in a pull request today. Red text is not built yet.</figcaption>
+</figure>
+
+<h2>2. The pull requests</h2>
+<p>"Plan" is what env0 says it would do to the dev account if the pull request merged: resources to add, change, destroy. No plan destroys anything. "Review" is the verdict of the second agent after the fixes went in.</p>
+<table>
+<tr><th>Pull request</th><th>What it adds</th><th>Plan for dev</th><th>Review</th><th>Per month</th></tr>
+<tr><td><a href="https://github.com/hunters-ai/infrastructure/pull/11117">infrastructure #11117</a><br><span class="sub">CI</span></td><td>A CircleCI role for every hunters-ai repo, a CI bucket, 30 image repository names, the namespace <code>ci-deploy</code></td><td>72 add, 2 change</td><td>1 major, fixed: CI no longer has rights in the developers' <code>sandbox</code></td><td class="n">cents</td></tr>
+<tr><td><a href="https://github.com/hunters-ai/infrastructure/pull/11118">infrastructure #11118</a><br><span class="sub">data stores</span></td><td>Two Postgres instances, two Valkey caches, DocumentDB, Kafka, ten DynamoDB tables, the connection secrets</td><td>72 add</td><td>ready; minors fixed</td><td class="n">about 283 USD</td></tr>
+<tr><td><a href="https://github.com/hunters-ai/infrastructure/pull/11119">infrastructure #11119</a><br><span class="sub">buckets, data area</span></td><td>15 buckets, Glue and Athena, the role Snowflake will use, Config Manager's topics and roles</td><td>83 add</td><td>ready; minors fixed</td><td class="n">under 5 USD</td></tr>
+<tr><td><a href="https://github.com/hunters-ai/infrastructure/pull/11120">infrastructure #11120</a><br><span class="sub">Argo CD, add-ons</span></td><td>Argo CD project <code>platform</code>, four add-ons the product charts assume, Loop workspaces may open dev addresses</td><td>11 add, 3 change</td><td>2 majors: one fixed in code, one stated in the body</td><td class="n">25 to 50 USD</td></tr>
+<tr><td><a href="https://github.com/hunters-ai/infrastructure/pull/11121">infrastructure #11121</a><br><span class="sub">tagging</span></td><td>The tagger, the cluster label rules, the weekly report</td><td>1 import, 20 add, 1 change</td><td>1 blocker and 2 majors, fixed (the blocker's second half is #11124)</td><td class="n">about 0.10 USD</td></tr>
+<tr><td><a href="https://github.com/hunters-ai/infrastructure/pull/11122">infrastructure #11122</a><br><span class="sub">tagging, payer account</span></td><td>A read-only role that tells the tagger which team a person is in</td><td>2 add (payer)</td><td>no finding above minor</td><td class="n">0</td></tr>
+<tr><td><a href="https://github.com/hunters-ai/infrastructure/pull/11124">infrastructure #11124</a><br><span class="sub">boundary</span></td><td>Nobody who signs in can change the tagger's code or read Argo CD's GitHub keys</td><td>1 change (the boundary policy)</td><td>mine; checked with AWS's policy simulator</td><td class="n">0</td></tr>
+<tr><td><a href="https://github.com/hunters-ai/helm-charts/pull/4421">helm-charts #4421</a><br><span class="sub">Config Manager chart</span></td><td>Values for dev and four switches, all off for prod and staging</td><td>none (a chart)</td><td>ready; prod US, prod EU and staging render the same bytes as before</td><td class="n">0</td></tr>
+<tr><td><a href="https://github.com/hunters-ai/configuration-manager/pull/1671">configuration-manager #1671</a><br><span class="sub">image</span></td><td>A <code>.dockerignore</code>: new images stop carrying a production database dump</td><td>none</td><td>ready</td><td class="n">0</td></tr>
+<tr><td><a href="https://github.com/hunters-ai/infrastructure/pull/11123">infrastructure #11123</a><br><span class="sub">open the account, held</span></td><td>RnD Department and Seamless-MTV get the sign-in role; developers may read (not change) the platform roles</td><td>dev: 1 change; payer: 2 add</td><td>mine; checked with the simulator</td><td class="n">0</td></tr>
+</table>
+<p>All of them are red on one check, <code>two-agent-approval</code>. That is expected: they are drafts, and they touch IAM or security groups, which that rule always sends to a person. Staging and prod EU show small plan differences on every one of these pull requests; they come from drift already on master, not from these changes.</p>
+
+<h2>3. The order to merge, and the hand steps between</h2>
+<p>The five dev-account pull requests each add a block at the end of the same three files, so they cannot merge together. They go one at a time with a rebase in between, like the five on 17 Nov.</p>
+<ol>
+<li><b>#11118 data stores.</b> About 30 minutes to apply (an estimate; Kafka is the slowest). Then a person runs <code>build/dev-shared-logins-draft.sql</code> once from inside the network, to create the five databases and logins, and the three roles on the tenant instance, that no pull request creates.</li>
+<li><b>#11119 buckets and data area.</b></li>
+<li><b>#11120 Argo CD.</b> Then a repo admin makes two read-only deploy keys on GitHub and puts them in the secret <code>hunters-dev-argocd-deploy-keys</code>. Nothing syncs until then.</li>
+<li><b>#11124 boundary.</b> After the keys are in: from then on no developer sign-in can write that secret.</li>
+<li><b>#11117 CI.</b> Then a CircleCI organization admin creates the two contexts <code>dev</code> and <code>dev-us-west-2</code> (I hold a read token only), and two statements go onto prod's CodeArtifact policies so dev builds can read our packages. The commands are in <code>build/ci.md</code>, section 9.</li>
+<li><b>#11121 tagging</b>, then <b>#11122</b> in the payer account. Someone confirms the report subscription from the mailbox <code>devops+hunters-dev@hunters.ai</code>.</li>
+<li><b>configuration-manager #1671</b> (it redeploys staging's Config Manager by itself), copy the new image to dev, set its tag in <b>helm-charts #4421</b>, merge that, make the first seed, add the Application file. The nine steps with commands are in <code>build/config-manager.md</code>.</li>
+<li><b>#11123 opens the account.</b> Last, as you said.</li>
+</ol>
+
+<h2>4. Tagging: how it works</h2>
+<p>Nothing is refused. Tags are added after the fact, to whatever is missing them.</p>
+<figure>
+<svg viewBox="0 0 960 210" width="100%" role="img" aria-label="How a resource gets its tags">
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5a6270"/></marker></defs>
+  <rect x="10" y="40" width="150" height="70" fill="#eef3fb" stroke="#6b8fc9"/>
+  <text x="20" y="62" font-weight="600">A person creates</text><text x="20" y="80">a bucket, a database,</text><text x="20" y="98">an instance ...</text>
+  <line x1="160" y1="75" x2="198" y2="75" stroke="#5a6270" marker-end="url(#a)"/>
+  <rect x="200" y="40" width="150" height="70" fill="#f3f5f7" stroke="#9aa3ad"/>
+  <text x="210" y="62" font-weight="600">CloudTrail records</text><text x="210" y="80">who did it (23 kinds</text><text x="210" y="98">of "create" call)</text>
+  <line x1="350" y1="75" x2="388" y2="75" stroke="#5a6270" marker-end="url(#a)"/>
+  <rect x="390" y="40" width="150" height="70" fill="#f3f5f7" stroke="#9aa3ad"/>
+  <text x="400" y="62" font-weight="600">Queue, 60 s wait</text><text x="400" y="80">so the resource</text><text x="400" y="98">exists by then</text>
+  <line x1="540" y1="75" x2="578" y2="75" stroke="#5a6270" marker-end="url(#a)"/>
+  <rect x="580" y="40" width="170" height="70" fill="#eef7f1" stroke="#5aa27a"/>
+  <text x="590" y="62" font-weight="600">The tagger</text><text x="590" y="80">adds only what is missing,</text><text x="590" y="98">never overwrites</text>
+  <line x1="750" y1="75" x2="788" y2="75" stroke="#5a6270" marker-end="url(#a)"/>
+  <rect x="790" y="20" width="160" height="110" fill="#fbf6ea" stroke="#c79a3a"/>
+  <text x="800" y="40">env = dev</text><text x="800" y="60">Owner = the e-mail</text><text x="800" y="80">team = from the person's</text><text x="800" y="96">  directory group</text><text x="800" y="116">app = from the name</text>
+  <text x="10" y="158" fill="#5a6270">Terraform keeps setting its own tags first. On the cluster, three rules do the same job: an annotation with who created</text>
+  <text x="10" y="176" fill="#5a6270">the object, an owner label on a new namespace, and pods take owner and team from their namespace.</text>
+  <text x="10" y="198" fill="#5a6270">Once a week a report lists what still has no team or app, so a person can fix the few cases the names do not reveal.</text>
+</svg>
+</figure>
+<ul>
+<li>The tag keys follow the standard in the infrastructure repo (<code>env</code>, <code>team</code>, <code>app</code> with the values of the constants module), plus <code>Owner</code>.</li>
+<li><code>app</code> is a guess from the resource's name. When there is no match it is <code>unassigned</code> and the weekly report shows it.</li>
+<li>The review found that anyone could have replaced the tagger's code and used its role to retag the cluster's own machines, which would have lifted their protection. Fixed in two layers: the role can only set these four keys, and #11124 stops people from changing the function.</li>
+<li>Not proven live: the dry run covered 23 real events from the account's log, but the tagger has never run. The steps to prove it after the apply are in <code>build/tagging.md</code>.</li>
+</ul>
+
+<h2>5. Data in dev</h2>
+<p>I took one default without asking: <b>Hunters' own tenants only</b>, no customer rows. That is the standing rule from the earlier decisions, and it conflicts with one reading of "a few days of prod's worth of data". It is decision 1 below.</p>
+<table>
+<tr><th>Store</th><th>How dev gets data</th><th>State</th></tr>
+<tr><td>Snowflake</td><td>A new account <code>HUNTERS_DEV</code>. Prod shares the database of our own tenant <code>HNT_PROD</code>; a nightly task in dev keeps the last 7 days (about 185 GB, about 90 USD a month). A share reads in place, so prod pays nothing and nothing is copied out of prod's account by hand.</td><td>SQL written (<code>findings/snowflake-dev-setup-draft.sql</code>), never run. Under your rule of 18 Nov an agent does not run account-level Snowflake statements: a person runs it, section by section.</td></tr>
+<tr><td>Iceberg</td><td>The existing time-slice tool copies a window of our own tenant onto the dev Iceberg bucket; Snowflake reads it through a role that #11119 creates once Snowflake's two values are known.</td><td>Bucket and role in #11119; the copy itself not run.</td></tr>
+<tr><td>Postgres, DocumentDB</td><td>A filtered dump of our own tenant, written by a job in prod into the dev seed bucket (prod can only write there, never read), restored in dev.</td><td>Seed bucket in #11119. The export job in prod is not built.</td></tr>
+<tr><td>Config Manager</td><td>Its own copy in dev, on the shared Postgres. Content: all the global content plus the 15 tenants that are ours. The script you remembered is <code>docker/README_Docker.md</code> in the configuration-manager repo: it restores a full production dump into a local container. I did not reuse it as is, because that dump holds every customer.</td><td>Chart and roles in pull requests. The scrub script that cuts the dump down is proven on invented rows only; the first real seed is its first real run.</td></tr>
+</table>
+<div class="bad"><b>Found on the way.</b> Every Config Manager image in our registries carries a full, unscrubbed production database dump from 30 Jan 2025, twice (as a file and inside the <code>.git</code> folder), plus 131 MB of recorded production API responses. #1671 removes all of it from new images. The images already built keep it. Your note of 11 Nov knew the dump was in the repo; that it ships inside every image is new. The Config Manager team should hear this before #1671 merges, also because leaving <code>.git</code> out takes the release label off their Sentry events.</div>
+
+<h2>6. Who can do what: "admin by default"</h2>
+<p>Everyone gets the same sign-in role, <code>dev_poweruser</code>. In practice it is admin of everything people create, with the shared platform locked. Concretely:</p>
+<ul>
+<li><b>Can:</b> create, change and delete any AWS resource in the account; create roles for their own workloads (they must sit under the path <code>/dev/</code>); full edit rights in the cluster's developer namespaces; deploy through Argo CD's <code>developers</code> project.</li>
+<li><b>Cannot:</b> change the cluster itself or its machines, the platform's roles, the audit trail, the network links out of the account; create access keys or IAM users; assume any role in prod except those under prod's <code>reader/</code> path. After #11124 also: change the tagger, read Argo CD's GitHub keys.</li>
+<li><b>Fixed in #11123:</b> today even <i>reading</i> a platform role is refused, so a developer's <code>terraform plan</code> of the dev root stops. Reading becomes allowed, changing stays refused.</li>
+</ul>
+<p>If by "admin" you meant AWS's AdministratorAccess with no locked parts, that is a different design: one person's mistake or one leaked session could then remove the audit trail or the cluster. I did not build that. Decision 2.</p>
+
+<h2>7. What needs your word</h2>
+<ol>
+<li><b>Customer data in dev, yes or no.</b> Built: no, our own tenants only. If you want real customer data for a few days, it changes who may be in the account, and it is a security and contract question first.</li>
+<li><b>"Admin" as built (section 6), or full AdministratorAccess.</b></li>
+<li><b>Merge.</b> You did not tell me to merge, and every infrastructure pull request touches IAM or security groups, so I stopped at drafts. Say the word and the next task marks them ready, takes them through the two review agents and merges in the order of section 3. The data stores start costing about 283 USD a month from that moment.</li>
+<li><b>Who creates the Snowflake account</b> and runs the SQL (an ORGADMIN and an ACCOUNTADMIN in prod for the share).</li>
+<li><b>The Resource Explorer index</b> (see section 9): keep it, which #11121 assumes, or delete it.</li>
+</ol>
+<p>Smaller ones are in the hand-back files: whether developers may see the platform Applications in Argo CD, whether cert-manager may bring an arm64 node (about 25 USD a month), and who reads the mailbox the tagging report goes to.</p>
+
+<h2>8. What is not built, so that nobody thinks dev is finished</h2>
+<p>After everything above merges, a person can sign in, create resources that get tagged, use real databases, push an image from CI and run Config Manager. The product does not run there yet. Still to do, largest first:</p>
+<ul>
+<li><b>The product on the cluster.</b> About 95 files: 32 Argo CD applications, 40 chart value files, 10 in the provisioner (it knows only production and staging), 14 Terraform. Until then there is no pipeline, no portal and no tenant in dev.</li>
+<li><b>CI in each repository.</b> There is no central switch: 78 separate CircleCI configs, no shared orb. With the two new contexts it is about 15 lines per repo for 35 repos. First five: operator, cerebro, customer-health, detector-review, inventory-backend. The diff for operator is drafted, not opened. SeamlessLabs repos have no CircleCI at all, so there is nothing to move there yet.</li>
+<li><b>The export job in prod</b> that writes the nightly dumps for Postgres, DocumentDB and Config Manager.</li>
+<li><b>Sign-in with Okta on dev addresses</b> for people (drafted as a patch, needs an Okta application from IT). Today addresses open from the VPN and, after #11120, from Loop workspaces.</li>
+<li><b>A spend budget and alert</b> for the account.</li>
+<li><b>Service logins for the general database and Fruit Ninja</b>: not traced.</li>
+</ul>
+
+<h2>9. Things that went wrong, or that you should know</h2>
+<ul>
+<li><b>A dry run changed the account.</b> At 04:30 Israel time (Wed 18:30 Pacific) the tagging builder called Resource Explorer search in an account that had none, and AWS answered by creating a service role, a search index and a default view. They are free and nothing was tagged. #11121 imports the index; the commands to delete it instead are in <code>build/tagging.md</code>.</li>
+<li>The same builder kept your sign-in's temporary credentials in a scratch file for four minutes, then deleted it.</li>
+<li>The CI builder, after the dev role was refused a policy simulation, pointed its script at your staging sign-in and put it back before any simulation went out. I later ran the simulator through your non-prod sign-in myself, on purpose: it only computes on a policy text and reads nothing from that account.</li>
+<li>The merge tooling writes the task text into commit messages. Each such commit was reworded before it was pushed. I checked all ten branches afterwards: none carries it.</li>
+<li>The existing boundary has a weakness the validator flags and I did not touch: two statements protect the cluster's machines by a tag, and AWS says some EC2 and Systems Manager calls ignore that tag condition. Worth a look by someone before the account opens.</li>
+<li>Not verified anywhere: an apply. Every claim about what works after the merge is from plans, renders, local test servers and the simulator.</li>
+</ul>
+
+<h2>10. Cost</h2>
+<table>
+<tr><th>Item</th><th>Per month</th></tr>
+<tr><td>Data stores (#11118), at list price</td><td class="n">about 283 USD</td></tr>
+<tr><td>One more small Spot node for cert-manager (#11120)</td><td class="n">25 to 50 USD</td></tr>
+<tr><td>Buckets below 200 GB (#11119)</td><td class="n">under 5 USD</td></tr>
+<tr><td>Snowflake, 7 days of our own tenant (estimate from prod's table sizes)</td><td class="n">about 90 USD</td></tr>
+<tr><td>Tagging, CI role, boundary</td><td class="n">cents</td></tr>
+<tr><th>Together, on top of what the account costs today</th><th class="n">about 400 to 430 USD</th></tr>
+</table>
+<p>This task itself spent about 260 USD of model calls: five discovery agents, six builders, six reviewers, six fixers.</p>
+
+<h2>11. Where everything is</h2>
+<ul>
+<li>Folder: <code>~/sorcar/plans/2026-11-19-dev-environment-full/</code> (this report, <code>PROGRESS.md</code>, the briefs).</li>
+<li><code>findings/</code>: the five discovery files (tagging, ci, platform, data, config-manager), the Snowflake SQL, the Config Manager scrub SQL.</li>
+<li><code>build/</code>: one hand-back per stream with the post-apply checks, one review per stream, <code>dev-shared-logins-draft.sql</code>, the Config Manager restore Job and Application drafts, the Okta sign-in patch.</li>
+<li>Jira, under the epic <a href="https://cyberhunter.atlassian.net/browse/RND-200210">RND-200210</a>: <a href="https://cyberhunter.atlassian.net/browse/RND-203263">tagging</a>, <a href="https://cyberhunter.atlassian.net/browse/RND-203264">CI</a>, <a href="https://cyberhunter.atlassian.net/browse/RND-203265">data stores</a>, <a href="https://cyberhunter.atlassian.net/browse/RND-203266">buckets and data</a>, <a href="https://cyberhunter.atlassian.net/browse/RND-203267">Argo CD</a>, <a href="https://cyberhunter.atlassian.net/browse/RND-203268">Config Manager</a>, <a href="https://cyberhunter.atlassian.net/browse/RND-203288">boundary</a>, <a href="https://cyberhunter.atlassian.net/browse/RND-203285">open the account</a>.</li>
+</ul>
+
+</body>
+</html>

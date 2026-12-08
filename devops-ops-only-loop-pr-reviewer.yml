@@ -1,0 +1,31 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-ops-only-loop-pr-reviewer"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsOpsOnly"
+      rules:
+        - alert: "LoopPrReviewerNotReady"
+          annotations:
+            description: Deployment loop/loop has fewer available replicas than it asks for. Loop is the agent that reviews hunters-ai pull requests (not s10s, the developer assistant), so PRs are waiting for their Loop review and GitHub webhooks are queueing up until it is back.
+            runbook: Run `kubectl -n loop get pods -o wide` and `kubectl -n loop describe pod <pod>`. A Pending pod with a FailedAttachVolume or Multi-Attach event is waiting for EBS to detach from the previous node (up to 6 min after a node death); a Pending pod with no node is waiting for a us-west-2c node, the zone of PVC loop-state; a Running pod that is not Ready fails the /healthz probe, read `kubectl -n loop logs deploy/loop -c loop`. `kubectl -n loop rollout restart deploy/loop` recreates the pod; the queue and state survive on the PVC.
+            summary: Loop, the PR review agent, has had no Ready pod for 10 minutes
+          expr: |-
+            max by (cluster, namespace, deployment) (
+              kube_deployment_status_replicas_available{cluster=~".*", namespace="loop", deployment="loop"}
+                < kube_deployment_spec_replicas{cluster=~".*", namespace="loop", deployment="loop"}
+            )
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

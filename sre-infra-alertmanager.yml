@@ -1,0 +1,174 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "sre-infra-alertmanager"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "SreInfra"
+      rules:
+        - alert: "AlertManagerDown"
+          annotations:
+            description: Every AlertManager replica is down in cluster {{ $labels.cluster }}. Alerts from this cluster are not being routed anywhere.
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook
+            summary: No AlertManager replica is up
+          expr: |-
+            sum by (cluster) (up{job=~".*alertmanager.*", cluster=~".*"}) == 0
+          for: 5m
+          labels:
+            service: SRE
+            severity: critical
+            team: sre
+        - alert: "AlertManagerMetricsAbsent"
+          annotations:
+            description: The AlertManager targets in cluster test-cluster disappeared from service discovery, so AlertManagerDown cannot evaluate and the absence of alerts must not be read as healthy.
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook
+            summary: AlertManager metrics are absent
+          expr: |-
+            absent(up{job=~".*alertmanager.*", cluster=~".*"})
+          for: 5m
+          labels:
+            cluster: test-cluster
+            service: SRE
+            severity: critical
+            team: sre
+        - alert: "AlertManagerReplicaDown"
+          annotations:
+            description: At least one AlertManager replica is down in cluster {{ $labels.cluster }} while others are still up, so alerting is running without full redundancy. AlertManagerDown stays silent while any replica is up, so this is the only signal for a partial outage.
+            summary: An AlertManager replica is down in cluster {{ $labels.cluster }}
+          expr: |-
+            count by (cluster) (up{job=~".*alertmanager.*", cluster=~".*"} == 0) > 0
+              and
+            sum by (cluster) (up{job=~".*alertmanager.*", cluster=~".*"}) > 0
+          for: 15m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "AlertmanagerConfigurationReloadFailure"
+          annotations:
+            description: Alertmanager in cluster {{ $labels.cluster }} is having configuration reload error, check the last commit to alertmanager and try running linter on it or see pod logs to understand where is the lint error.
+            summary: AlertmanagerConfigurationReloadFailure
+          expr: |-
+            alertmanager_config_last_reload_successful{cluster=~".*"} != 1
+          for: 10m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "AlertmanagerConfigurationParseFailure"
+          annotations:
+            description: Alertmanager in cluster {{ $labels.cluster }} is having configuration parse error, check the last commit to alertmanager and check logs of prometheus-operator to understand where is the error.
+            summary: AlertmanagerConfigurationParseFailure
+          expr: |-
+            sum(rate(prometheus_operator_reconcile_errors_total{controller="alertmanager",cluster=~".*"}[5m])) by (region,env,cluster) > 0
+          for: 15m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "AlertmanagerFailedtoSendAlertsPagerDuty"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/alertmanager-overview/alertmanager-overview?orgId=4&var-cluster={{ $labels.cluster }}&viewPanel=5
+            description: Alertmanager in cluster {{ $labels.cluster }} is not able to send alerts to pagerduty due to reason {{ $labels.reason }} , check the alertmanager logs to understand the reason and also check the pagerduty status page to see if there is any outage.
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook
+            summary: AlertmanagerFailedtoSendAlertsPagerDuty
+          expr: |-
+            sum(rate(alertmanager_notifications_failed_total{integration="pagerduty",cluster=~".*"}[5m])) by (reason,region,env,cluster) > 0
+          for: 15m
+          labels:
+            service: SRE
+            severity: critical
+            team: sre
+        - alert: "AlertmanagerFailedtoSendAlertsWebhook"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/alertmanager-overview/alertmanager-overview?orgId=4&var-cluster={{ $labels.cluster }}&viewPanel=8
+            description: Alertmanager in cluster {{ $labels.cluster }} is not able to send alerts to webhook(jira-alert) due to reason {{ $labels.reason }} , check the alertmanager logs to understand the reason and also check the webhook status page to see if there is any outage.
+            summary: AlertmanagerFailedtoSendAlertsWebhook
+          expr: |-
+            sum(rate(alertmanager_notifications_failed_total{integration="webhook",cluster=~".*"}[5m])) by (reason,region,env,cluster) > 0
+          for: 15m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "AlertmanagerZeroAlertsRecieveRate"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/alertmanager-overview/alertmanager-overview?orgId=4&var-cluster={{ $labels.cluster }}&viewPanel=3
+            description: Alertmanager in cluster {{ $labels.cluster }} is not receiving any alerts for the last 15 minutes, this indicates that there vmalert is not sending any alerts to alertmanager, check the vmalert logs to understand the reason.
+            summary: AlertmanagerZeroAlertsRecieveRate
+          expr: |-
+            sum(rate(alertmanager_alerts_received_total{cluster=~".*"}[5m])) by (region,env,cluster) < 0.1
+          for: 15m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "AlertmanagerInvalidAlertsRecieveRate"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/alertmanager-overview/alertmanager-overview?orgId=4&var-cluster={{ $labels.cluster }}&viewPanel=3
+            description: Alertmanager in cluster {{ $labels.cluster }} is receiving invalid alerts for the last 15 minutes, check the alertmanager logs to understand the reason.
+            summary: AlertmanagerInvalidAlertsRecieveRate
+          expr: |-
+            sum(rate(alertmanager_alerts_invalid_total{cluster=~".*"}[5m])) by (region,env,cluster) > 0
+          for: 15m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "AlertmanagerHighLatencyToPagerduty"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/alertmanager-overview/alertmanager-overview?orgId=4&var-cluster={{ $labels.cluster }}&viewPanel=6
+            description: Alertmanager in cluster {{ $labels.cluster }} is having high latency to pagerduty of more than 5s for the last 15 minutes, check the alertmanager logs to understand the reason and also check if there are 100s of alerts being sent to pagerduty.
+            summary: AlertmanagerHighLatencyToPagerduty
+          expr: |-
+            histogram_quantile(0.99,sum(rate(alertmanager_notification_latency_seconds_bucket{cluster=~".*", integration="pagerduty"}[5m])) by (le,region,env,cluster)) > 5
+          for: 15m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "AlertmanagerHighLatencyToWebhook"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/alertmanager-overview/alertmanager-overview?orgId=4&var-cluster={{ $labels.cluster }}&viewPanel=6
+            description: Alertmanager in cluster {{ $labels.cluster }} is having high latency to webhook of more than 10s for the last 15 minutes, check the alertmanager logs to understand the reason and also check if there are 100s of alerts being sent to webhook.
+            summary: AlertmanagerHighLatencyToWebhook
+          expr: |-
+            histogram_quantile(0.99,sum(rate(alertmanager_notification_latency_seconds_bucket{cluster=~".*", integration="webhook"}[5m])) by (le,region,env,cluster)) > 10
+          for: 15m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "AlertmanagerPersistentVolumeUsageHigh"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/alertmanager-overview/alertmanager-overview?orgId=4&var-cluster={{ $labels.cluster }}&viewPanel=11
+            description: Alertmanager persistent volume usage in cluster {{ $labels.cluster }} is more than 80% for the last 30 minutes, which indicates that the persistent volume is running out of space.
+            summary: AlertmanagerPersistentVolumeUsageHigh
+          expr: |-
+            (kubelet_volume_stats_used_bytes{cluster=~".*", namespace="monitoring", persistentvolumeclaim=~"alertmanager.*"} / kubelet_volume_stats_capacity_bytes{cluster=~".*", namespace="monitoring", persistentvolumeclaim=~"alertmanager.*"}) > 0.8
+          for: 30m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "AlertmanagerPersistentVolumeUsageCritical"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/alertmanager-overview/alertmanager-overview?orgId=4&var-cluster={{ $labels.cluster }}&viewPanel=11
+            description: Alertmanager persistent volume usage in cluster {{ $labels.cluster }} is more than 90% for the last 10 minutes. The volume is close to full and Alertmanager may become unstable; free space or expand the volume now.
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook
+            summary: AlertmanagerPersistentVolumeUsageCritical
+          expr: |-
+            (kubelet_volume_stats_used_bytes{cluster=~".*", namespace="monitoring", persistentvolumeclaim=~"alertmanager.*"} / kubelet_volume_stats_capacity_bytes{cluster=~".*", namespace="monitoring", persistentvolumeclaim=~"alertmanager.*"}) > 0.9
+          for: 10m
+          labels:
+            service: SRE
+            severity: critical
+            team: sre

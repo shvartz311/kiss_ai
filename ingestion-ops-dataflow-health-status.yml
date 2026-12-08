@@ -1,0 +1,547 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "ingestion-ops-dataflow-health-status"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "IngestionOps"
+      rules:
+        - alert: "Limit Exceeded for Integrations"
+          annotations:
+            description: 'Org: {{$labels.org_code}} has {{$value}} v3/v4 dataflows, each with an S3 event notification on its staging bucket (S3 allows 100), and is not opted in to EventBridge.'
+            disabled_validation_rules: check-team-label
+            message: Limit Exceeded for Integrations
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1683521538/Ingestion+Limit+Exceeded+for+Integrations
+            rundeck_job: http://rundeck.internal.hntrsops.com/project/ingestion-playbooks/job/show/8e51fe0b-ea5d-4070-9d42-4229c54d501f?opt.org_code={{$labels.org_code}}&opt.review=false
+          expr: |-
+            count by (org_code, org_region) (
+              max by (org_code, org_region, dataflow_id) (
+                dataflow_health_status{environment="production",active_airflow_version=~"v3|v4",cluster=~".*"}
+              )
+            ) > 80
+            unless
+            on(org_code) max_over_time(builder_bob_eventbridge_opt_in_org{env="prod"}[30m])
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: Limit Exceeded for Integrations
+            hermes: "true"
+            noc_suppression_target: "true"
+            org_code: '{{$labels.org_code}}'
+            org_region: '{{$labels.org_region}}'
+            service: IngestionOps
+            severity: warning
+        - alert: "EventHub Infra issues"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            disabled_validation_rules: check-team-label
+            message: EventHub Infra issues
+            org_region: '{{$labels.org_region}}'
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/672890883/Fruit+Ninja+T1+Playbook#EventHub-infrastructure-issues-detected-batch-capacity-hits-limit-and-backlog-is-growing-fast
+          expr: "sum(\n      10 != label_replace(dataflow_health_status{environment=\"production\",message=~\"EventHub-infrastructure-issues-detected-batch-capacity-hits-limit-and-backlog-is-growing-fast.*\", org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"} or on(message)\n      last_over_time(dataflow_health_status{environment=\"production\",message=~\"EventHub-infrastructure-issues-detected-batch-capacity-hits-limit-and-backlog-is-growing-fast.*\" ,org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"}[30m]),\n      \"message\",\n      \"Missing-error-message\",\n      \"message\", \n      \"^$\") < 48\n      )\nby (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,org_region,org_code,org_id)"
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: EventHub Infra issues
+            dataflow_id: '{{$labels.dataflow_id}}'
+            error_message: '{{$labels.message}}'
+            escalation_policy: ticket
+            hermes: "true"
+            noc_suppression_target: "true"
+            noc_unique_id: '{{$labels.org_code}} | {{$labels.data_type_name}} | {{$labels.dataflow_id}}'
+            org_code: '{{$labels.org_code}}'
+            pillar: content
+            service: IngestionOps
+            severity: warning
+        - alert: "High-frequency-DAG-has-not-finished-lately"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            disabled_validation_rules: check-team-label
+            message: High-frequency-DAG-has-not-finished-lately
+            org_region: '{{$labels.org_region}}'
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1679228930/Ingestion+DAG+has+not+finished+lately+high+freq.
+          expr: "sum(\n      10 != label_replace(dataflow_health_status{environment=\"production\",active_airflow_version=\"v2\", message=~\"High-frequency-DAG-has-not-finished-lately\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"} or on(message)\n      last_over_time(dataflow_health_status{environment=\"production\",active_airflow_version=\"v2\", message=~\"High-frequency-DAG-has-not-finished-lately\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"}[30m]),\n      \"message\",\n      \"Missing-error-message\",\n      \"message\", \n      \"^$\") < 48\n      )\nby (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,org_code,org_id,org_region)"
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: High-frequency-DAG-has-not-finished-lately
+            dataflow_id: '{{$labels.dataflow_id}}'
+            error_message: '{{$labels.message}}'
+            escalation_policy: ticket
+            hermes: "true"
+            noc_suppression_target: "true"
+            noc_unique_id: '{{$labels.org_code}} | {{$labels.data_type_name}} | {{$labels.dataflow_id}}'
+            org_code: '{{$labels.org_code}}'
+            org_region: '{{$labels.org_region}}'
+            pillar: content
+            service: IngestionOps
+            severity: warning
+        - alert: "Dataflow has stopped streaming"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            message: Dataflow has stopped streaming
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1668775965/Ingestion+Dataflow+has+stopped+streaming
+            region: '{{$labels.region}}'
+          expr: "sum(\n      10 != label_replace(dataflow_health_status{environment=\"production\",active_airflow_version=\"v3\", message=~\"Dataflow-has-stopped-streaming\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"} or on(message)\n      last_over_time(dataflow_health_status{environment=\"production\",active_airflow_version=\"v3\", message=~\"Dataflow-has-stopped-streaming\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"}[30m]),\n      \"message\",\n      \"Missing-error-message\",\n      \"message\", \n      \"^$\") < 48\n      )\nby (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,region,org_code,org_id, cluster)"
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: Dataflow has stopped streaming
+            cluster: '{{$labels.cluster}}'
+            dataflow_id: '{{$labels.dataflow_id}}'
+            error_message: '{{$labels.message}}'
+            escalation_policy: ticket
+            noc_suppression_target: "true"
+            org_code: '{{$labels.org_code}}'
+            pillar: content
+            service: IngestionOps
+            severity: warning
+            team: ingestion
+        - alert: "Decoder is not configured properly"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            message: Decoder is not configured properly
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1736605698/Decoder+is+not+configured+properly
+            region: '{{$labels.region}}'
+          expr: "sum(\n10 != label_replace(dataflow_health_status{environment=\"production\",active_airflow_version=\"v3\", message=~\"Decoder-is-not-configured-properly\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"} or on(message)\nlast_over_time(dataflow_health_status{environment=\"production\",active_airflow_version=\"v3\", message=~\"Decoder-is-not-configured-properly\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"}[30m]),\n\"message\",\n\"Missing-error-message\",\n\"message\", \n\"^$\") < 48\n)\nby (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,region,org_code,org_id, cluster)"
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: Decoder is not configured properly
+            cluster: '{{$labels.cluster}}'
+            dataflow_id: '{{$labels.dataflow_id}}'
+            error_message: '{{$labels.message}}'
+            escalation_policy: ticket
+            noc_suppression_target: "true"
+            org_code: '{{$labels.org_code}}'
+            pillar: content
+            service: IngestionOps
+            severity: warning
+            team: ingestion
+        - alert: "Snowpipe infrastructure issues detected"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            disabled_validation_rules: check-team-label
+            message: Snowpipe infrastructure issues detected
+            org_region: '{{$labels.org_region}}'
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1750532098/Ingestion+Snowpipe+infrastructure+issues+detected
+            rundeck_job: http://rundeck.internal.hntrsops.com/project/ingestion-playbooks/job/show/0e97676d-9b5e-4868-8e55-6872217eca10?opt.dataflow_id={{$labels.dataflow_id}}
+          expr: "sum(\n10 != label_replace(dataflow_health_status{environment=\"production\",active_airflow_version=\"v3\", message=~\"Snowpipe-infrastructure-issues-detected\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"} or on(message)\nlast_over_time(dataflow_health_status{environment=\"production\",active_airflow_version=\"v3\", message=~\"Snowpipe-infrastructure-issues-detected\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"}[30m]),\n\"message\",\n\"Missing-error-message\",\n\"message\", \n\"^$\") < 48\n)\nby (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,org_region,org_code,org_id)"
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: Snowpipe infrastructure issues detected
+            cluster: '{{$labels.cluster}}'
+            dataflow_id: '{{$labels.dataflow_id}}'
+            error_message: '{{$labels.message}}'
+            escalation_policy: ticket
+            hermes: "true"
+            noc_suppression_target: "true"
+            noc_unique_id: '{{$labels.org_code}} | {{$labels.data_type_name}} | {{$labels.dataflow_id}}'
+            org_code: '{{$labels.org_code}}'
+            pillar: content
+            service: IngestionOps
+            severity: warning
+        - alert: "Fruit Ninja output records null or empty \\ Fruit Ninja Fatal Content Issues"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            disabled_validation_rules: check-team-label
+            message: Fruit Ninja output records null or empty \ Fruit Ninja Fatal Content Issues
+            org_region: '{{$labels.org_region}}'
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1663074305/Playbook+for+Misconfigured+Fruit+Ninja+Fatal+Content+Issue
+            rundeck_job: http://rundeck.internal.hntrsops.com/project/ingestion-playbooks/job/show/06fa0674-b6ea-480a-a2f6-c2eeb085cbe0?opt.dataflow_id={{$labels.dataflow_id}}
+          expr: "sum(\n10 != label_replace(dataflow_health_status{environment=\"production\",active_airflow_version=\"v3\", message=~\"Fruit-Ninja-output-records-null-or-empty|Misconfigured-FruitNinja.*|Fruit-Ninja-fatal-content-issue\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"} or on(message)\nlast_over_time(dataflow_health_status{environment=\"production\",active_airflow_version=\"v3\", message=~\"Fruit-Ninja-output-records-null-or-empty|Misconfigured-FruitNinja.*|Fruit-Ninja-fatal-content-issue\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"}[30m]),\n\"message\",\n\"Missing-error-message\",\n\"message\", \n\"^$\") < 48\n)\nby (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,org_region,org_code,org_id)"
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: Fruit Ninja output records null or empty \ Fruit Ninja Fatal Content Issues
+            dataflow_id: '{{$labels.dataflow_id}}'
+            error_message: '{{$labels.message}}'
+            escalation_policy: ticket
+            hermes: "true"
+            noc_suppression_target: "true"
+            noc_unique_id: '{{$labels.org_code}} | {{$labels.data_type_name}} | {{$labels.dataflow_id}}'
+            org_code: '{{$labels.org_code}}'
+            pillar: content
+            service: IngestionOps
+            severity: warning
+        - alert: "FN Executor OOM"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            message: FN Executor OOM
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1668841493/Ingestion+Executors+out+of+memory
+            rundeck_job: http://rundeck.internal.hntrsops.com/project/ingestion-playbooks/job/show/53a9f824-5e3d-48fe-af71-e7bfc0c744fd?opt.cluster_name={{$labels.cluster}}&opt.dataflow_id={{$labels.dataflow_id}}
+          expr: |-
+            sum(
+            10 != label_replace(dataflow_health_status{environment="production",active_airflow_version="v3", message=~"Executors-out-of-memory",org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)", cluster=~".*"} or on(message)
+            last_over_time(dataflow_health_status{environment="production",active_airflow_version="v3", message=~"Executors-out-of-memory", org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)", cluster=~".*"}[30m]),
+            "message",
+            "Missing-error-message",
+            "message",
+            "^$") < 48
+            )
+            by (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,region,org_code,org_id,org_region,tshirt_size)
+          for: 40m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: FN Executor OOM
+            error_message: '{{$labels.message}}'
+            hermes: "true"
+            noc_suppression_target: "true"
+            noc_unique_id: '{{$labels.org_code}} | {{$labels.data_type_name}} | {{$labels.dataflow_id}}'
+            org_region: '{{$labels.org_region}}'
+            service: IngestionOps
+            severity: warning
+            team: ingestion
+            tshirt_size: '{{$labels.tshirt_size}}'
+        - alert: "FN Dataflow Vendor Issues"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            disabled_validation_rules: check-team-label
+            message: FN Dataflow Vendor Issues
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1701642252/FN+Configuration+issues+Auth+issues
+            region: '{{$labels.region}}'
+          expr: "sum(\n10 != label_replace(dataflow_health_status{environment=\"production\", message=~\"Airflow-Dataflow-Authentication-Error|Data-collection-encountered-a-configuration-issue|dataflow-fails-due-to-credentials-errors\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"} or on(message)\nlast_over_time(dataflow_health_status{environment=\"production\", message=~\"Airflow-Dataflow-Authentication-Error|Data-collection-encountered-a-configuration-issue|dataflow-fails-due-to-credentials-errors\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"}[30m]),\n\"message\",\n\"Missing-error-message\",\n\"message\", \n\"^$\") < 48\n)\nby (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,region,org_code,org_id, cluster)"
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: FN Dataflow Vendor Issues
+            cluster: '{{$labels.cluster}}'
+            error_message: '{{$labels.message}}'
+            escalation_policy: ticket
+            noc_suppression_target: "true"
+            noc_unique_id: '{{$labels.org_code}} | {{$labels.data_type_name}} | {{$labels.dataflow_id}}'
+            pillar: content
+            service: IngestionOps
+            severity: warning
+        - alert: "FN Dataflow Internal Issues"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            disabled_validation_rules: check-team-label
+            message: FN Dataflow Internal Issues
+            org_region: '{{$labels.org_region}}'
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1006829580/Pink+Panther+Playbook#{{$labels.message}}
+            rundeck_job: http://rundeck.internal.hntrsops.com/project/ingestion-playbooks/job/show/f5b22675-25e3-473a-a9d9-00a8f1b30050?opt.dataflow_id={{$labels.dataflow_id}}
+          expr: "sum(\n10 != label_replace(dataflow_health_status{environment=\"production\", message=~\"Active-dataflow-is-not-running-or-failed|Data-collection.*\", message!~\"Data-collection-encountered-a-configuration-issue\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"} or on(message)\nlast_over_time(dataflow_health_status{environment=\"production\", message=~\"Active-dataflow-is-not-running-or-failed|Data-collection.*\", message!~\"Data-collection-encountered-a-configuration-issue\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"}[30m]),\n\"message\",\n\"Missing-error-message\",\n\"message\", \n\"^$\") < 48\n)\nby (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,org_region,org_code,org_id)"
+          for: 60m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: FN Dataflow Internal Issues
+            error_message: '{{$labels.message}}'
+            escalation_policy: ticket
+            noc_suppression_target: "true"
+            noc_unique_id: '{{$labels.org_code}} | {{$labels.data_type_name}} | {{$labels.dataflow_id}}'
+            pillar: content
+            service: IngestionOps
+            severity: warning
+        - alert: "Unexpected input format detected"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            disabled_validation_rules: check-team-label
+            message: Unexpected input format detected
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1006829580/Pink+Panther+Playbook#Unexpected-input-format-detected
+            rundeck_job: http://rundeck.internal.hntrsops.com/project/ingestion-playbooks/job/show/fb6a9603-047e-42dc-bc06-7b86f5468c91?opt.cluster_name={{$labels.cluster}}&opt.dataflow_id={{$labels.dataflow_id}}
+          expr: |-
+            sum(
+            10 != label_replace(dataflow_health_status{environment="production", message=~"Unexpected-input-format-detected",org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)", cluster=~".*"} or on(message)
+            last_over_time(dataflow_health_status{environment="production", message=~"Unexpected-input-format-detected",org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)", cluster=~".*"}[30m]),
+            "message",
+            "Missing-error-message",
+            "message",
+            "^$") < 48
+            )
+            by (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,region,org_code,org_id, cluster)
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: Unexpected input format detected
+            cluster: '{{$labels.cluster}}'
+            error_message: '{{$labels.message}}'
+            escalation_policy: ticket
+            hermes: "true"
+            noc_suppression_target: "true"
+            pillar: content
+            service: IngestionOps
+            severity: warning
+        - alert: "Stalled Data Ingestion"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            disabled_validation_rules: check-team-label
+            message: Stalled Data Ingestion
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1719238657/Stalled+Data+Ingestion
+            rundeck_job: rundeck.link.ingestion_playbook
+          expr: "sum(\n10 != label_replace(dataflow_health_status{environment=\"production\", message=~\"Stalled-data-ingestion\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"} or on(message)\nlast_over_time(dataflow_health_status{environment=\"production\", message=~\"Stalled-data-ingestion\",org_code!~\"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)\", cluster=~\".*\"}[30m]),\n\"message\",\n\"Missing-error-message\",\n\"message\", \n\"^$\") < 48\n)\nby (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,org_code,org_id,org_region)"
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: Stalled Data Ingestion
+            error_message: '{{$labels.message}}'
+            escalation_policy: ticket
+            hermes: "true"
+            noc_suppression_target: "true"
+            noc_unique_id: '{{$labels.org_code}} | {{$labels.data_type_name}} | {{$labels.dataflow_id}}'
+            org_region: '{{$labels.org_region}}'
+            pillar: content
+            service: IngestionOps
+            severity: warning
+        - alert: "Multiple dataflows with same error message"
+          annotations:
+            description: The number of dataflows in error state with message "{{$labels.message}}" in region {{$labels.org_region}} surged by more than 0.5 (and by more than 25 in absolute terms) compared to 1h ago. This may indicate a broader underlying issue with ingestion infra.
+            message: Multiple dataflows with same error message
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1006829580/Pink+Panther+Playbook#{{$labels.message}}
+          expr: |-
+            (
+              count(dataflow_health_status{environment="production",active_airflow_version="v3",status=~"ConfigurationIssue|InspectionError|Internal Error|Waiting",message=~".+",org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)",cluster=~".*" })
+              by (message, org_region)
+              -
+              (
+                last_over_time(
+                  (
+                    count(dataflow_health_status{environment="production",active_airflow_version="v3",status=~"ConfigurationIssue|InspectionError|Internal Error|Waiting",message=~".+",org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)",cluster=~".*" })
+                    by (message, org_region)
+                  )[15m:1m] offset 1h
+                )
+                or
+                count(dataflow_health_status{environment="production",active_airflow_version="v3",status=~"ConfigurationIssue|InspectionError|Internal Error|Waiting",message=~".+",org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)",cluster=~".*" })
+                by (message, org_region) * 0
+              )
+            )
+            /
+            clamp_min(
+              last_over_time(
+                (
+                  count(dataflow_health_status{environment="production",active_airflow_version="v3",status=~"ConfigurationIssue|InspectionError|Internal Error|Waiting",message=~".+",org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)",cluster=~".*" })
+                  by (message, org_region)
+                )[15m:1m] offset 1h
+              )
+              or
+              count(dataflow_health_status{environment="production",active_airflow_version="v3",status=~"ConfigurationIssue|InspectionError|Internal Error|Waiting",message=~".+",org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)",cluster=~".*" })
+              by (message, org_region) * 0
+            , 1)
+            > 0.5
+            and
+            (
+              count(dataflow_health_status{environment="production",active_airflow_version="v3",status=~"ConfigurationIssue|InspectionError|Internal Error|Waiting",message=~".+",org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)",cluster=~".*" })
+              by (message, org_region)
+              -
+              (
+                last_over_time(
+                  (
+                    count(dataflow_health_status{environment="production",active_airflow_version="v3",status=~"ConfigurationIssue|InspectionError|Internal Error|Waiting",message=~".+",org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)",cluster=~".*" })
+                    by (message, org_region)
+                  )[15m:1m] offset 1h
+                )
+                or
+                count(dataflow_health_status{environment="production",active_airflow_version="v3",status=~"ConfigurationIssue|InspectionError|Internal Error|Waiting",message=~".+",org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)",cluster=~".*" })
+                by (message, org_region) * 0
+              )
+            )
+            > 25
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: Multiple dataflows with same error message
+            error_message: '{{$labels.message}}'
+            noc_suppression_target: "false"
+            org_region: '{{$labels.org_region}}'
+            service: IngestionOps
+            severity: critical
+            team: ingestion
+        - alert: "Mass Internal Error - same message on 100+ dataflows"
+          annotations:
+            description: More than 100 dataflows share the Internal Error message "{{$labels.message}}" for over 1 hour. This indicates a systemic issue requiring immediate ingestion team attention.
+            jira: https://cyberhunter.atlassian.net/browse/RND-192144
+            message: Mass Internal Error - same message on 100+ dataflows
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1006829580/Pink+Panther+Playbook#{{$labels.message}}
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1006829580/Pink+Panther+Playbook#{{$labels.message}}
+          expr: |-
+            count(
+              dataflow_health_status{
+                status="Internal Error",
+                env="prod",
+                job="pink-panther"
+              }
+            ) by (message)
+            > 100
+          for: 1h
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: Mass Internal Error - same message on 100+ dataflows
+            error_message: '{{$labels.message}}'
+            noc_suppression_target: "false"
+            service: IngestionOps
+            severity: critical
+            team: ingestion
+        - alert: "FN Driver OOM"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            disabled_validation_rules: check-team-label
+            message: FN Driver OOM
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1787855010/Driver-out-of-memory
+            region: '{{$labels.region}}'
+            rundeck_job: http://rundeck.internal.hntrsops.com/project/ingestion-playbooks/job/show/525c413f-c18c-4d9b-ad95-6193deb109da?opt.cluster_name={{$labels.cluster}}&opt.dataflow_id={{$labels.dataflow_id}}
+          expr: |-
+            sum(
+              10 != dataflow_health_status:production:df_not_healthy{message="Driver-out-of-memory", cluster=~".*"} < 48
+            ) by (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,region,org_code,org_id,cluster)
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: FN Driver OOM
+            cluster: '{{$labels.cluster}}'
+            error_message: '{{$labels.message}}'
+            escalation_policy: ticket
+            hermes: "true"
+            noc_suppression_target: "true"
+            pillar: infra
+            service: IngestionOps
+            severity: warning
+        - alert: "FN Input SQS Queue Backlog"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            description: The Fruit Ninja input SQS queue for dataflow {{$labels.dataflow_id}} ({{$labels.org_code}} / {{$labels.data_type_name}}) holds more than 1m visible messages. Ingestion is backed up behind the queue and will not drain on its own.
+            message: FN Input SQS Queue Backlog
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1006829580/Pink+Panther+Playbook#Input-SQS-queue-has-more-than-1m-visible-messages
+            region: '{{$labels.region}}'
+          expr: |-
+            sum(
+              10 != dataflow_health_status:production:df_not_healthy{message="Input-SQS-queue-has-more-than-1m-visible-messages", cluster=~".*"} < 48
+            ) by (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,region,org_region,org_code,org_id,cluster)
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: FN Input SQS Queue Backlog
+            cluster: '{{$labels.cluster}}'
+            dataflow_id: '{{$labels.dataflow_id}}'
+            error_message: '{{$labels.message}}'
+            escalation_policy: ticket
+            noc_suppression_target: "true"
+            org_code: '{{$labels.org_code}}'
+            org_region: '{{$labels.org_region}}'
+            pillar: infra
+            service: IngestionOps
+            severity: warning
+            team: ingestion
+        - alert: "FN Dataflow is not healthy"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            message: FN Dataflow is not healthy
+            region: '{{$labels.region}}'
+          expr: |-
+            sum(
+              10 != dataflow_health_status:production:df_not_healthy{message!~"Unexpected-input-format-detected|Driver-out-of-memory|Input-SQS-queue-has-more-than-1m-visible-messages", cluster=~".*"} < 48
+            ) by (data_type_name,collection_method,active_airflow_version,integration_id,dataflow_id,message,puller_id,status,region,org_code,org_id,cluster)
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: FN Dataflow is not healthy
+            cluster: '{{$labels.cluster}}'
+            error_message: '{{$labels.message}}'
+            escalation_policy: ticket
+            noc_suppression_target: "true"
+            pillar: infra
+            service: IngestionOps
+            severity: warning
+            team: ingestion
+        - alert: "Active Dataflow Stopped Reporting Volume Metrics"
+          annotations:
+            message: Active Dataflow Stopped Reporting Volume Metrics
+          expr: |-
+            group (dataflow_health_status{active_airflow_version="v3", status="Active", job="pink-panther", cluster=~".*"}) by (dataflow_id) and (time() - max(fruit_ninja_volume_updates) by (dataflow_id)) / 60 > max(allowed_staleness_minutes_for_dataflow) by (dataflow_id)
+          for: 5m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: Active Dataflow Stopped Reporting Volume Metrics
+            noc_suppression_target: "true"
+            service: IngestionOps
+            severity: warning
+            team: ingestion
+        - alert: "GDT dataflows are missing"
+          annotations:
+            description: GDT has dataflows but none in Active status for the last 3h
+            message: GDT dataflows are missing
+          expr: |-
+            count(dataflow_health_status{org_code="GDT", cluster=~".*" }) by (org_code)
+            unless
+            count(dataflow_health_status{org_code="GDT",status="Active", cluster=~".*" }) by (org_code)
+          for: 3h
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: GDT dataflows are missing
+            noc_suppression_target: "true"
+            org_code: '{{$labels.org_code}}'
+            service: SRE
+            severity: critical
+            team: sre
+        - alert: "High Percentage Of Dataflows In Error For Same Data Type"
+          annotations:
+            message: High Percentage Of Dataflows In Error For Same Data Type
+          expr: |-
+            (count by (data_type_name) (dataflow_health_status{status!~"Active|Disabled|Waiting", job="pink-panther", org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)", cluster=~".*"}) /
+             count by (data_type_name) (dataflow_health_status{job="pink-panther", org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)", cluster=~".*"}) * 100 ) > 50
+            and count by (data_type_name) (count by (data_type_name, org_code) (dataflow_health_status{status!~"Active|Disabled|Waiting", job="pink-panther", org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)", cluster=~".*"})) > 2
+          for: 12h
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: High Percentage Of Dataflows In Error For Same Data Type
+            data_type_alert: "true"
+            escalation_policy: ticket
+            message: 'High Percentage Of Dataflows In Error For Same Data Type: {{$labels.data_type_name}}'
+            noc_suppression_target: "true"
+            pillar: integrations
+            service: IngestionOps
+            severity: warning
+            team: ingestion
+        - alert: "Dataflow stuck in InspectionError"
+          annotations:
+            checks_visualization: https://ingestion-health.hunters.ai/app/visualize-checks.html#{{$labels.dataflow_id}}
+            config_manager: http://config-manager.hunters.ai/admin/dataflow/?search={{$labels.dataflow_id}}
+            description: Dataflow {{$labels.dataflow_id}} ({{$labels.org_code}} / {{$labels.data_type_name}}) spent {{$value}} five-minute buckets (>= 12, i.e. 1h+) in InspectionError over the last 4h. Pink Panther cannot determine this dataflow's health while the portal still reports it as Active, so verify whether ingestion is actually alive.
+            message: Dataflow stuck in InspectionError
+            playbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1006829580/Pink+Panther+Playbook
+          expr: |-
+            sum_over_time(
+              (
+                max by (dataflow_id, org_code, org_region, data_type_name, cluster) (
+                  clamp_max(
+                    count_over_time(dataflow_health_status{environment="production",status="InspectionError",org_code!~"(TEST|HUNTERS-LAB|EU_TEST|HNT_TEST|SOLUTIONS_STAGING|PCDBTEST2|HNT_TEST_EU|SECFIELDTEST1_WEST_US_2_AZURE|WOB93121_US_WEST_2)", cluster=~".*"}[5m])
+                  , 1)
+                )
+              )[4h:5m]
+            ) >= 12
+          for: 10m
+          labels:
+            alert_category: IngestionOpsDataflowHealthStatus
+            alert_type: Dataflow stuck in InspectionError
+            cluster: '{{$labels.cluster}}'
+            dataflow_id: '{{$labels.dataflow_id}}'
+            escalation_policy: ticket
+            noc_suppression_target: "true"
+            org_code: '{{$labels.org_code}}'
+            org_region: '{{$labels.org_region}}'
+            pillar: infra
+            service: IngestionOps
+            severity: warning
+            team: ingestion

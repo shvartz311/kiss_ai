@@ -1,0 +1,112 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-primary-clusters-only-aws-kafka"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsPrimaryClustersOnly"
+      rules:
+        - alert: "No Active Kafka Controllers"
+          annotations:
+            description: 'AWS Kafka cluster :  {{ $labels.cluster_name }} is not reachable. No active controllers found in region {{ $labels.region }}'
+            runbook: Most likely the cluster is down. Check the AWS console for more information and escalate to AWS support if needed.
+            summary: No Active Kafka Controllers
+          expr: |-
+            max(aws_kafka_active_controller_count_sum{cluster=~".*"}) by (cluster, cluster_name, region, env) == 0
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "Kafka Disk Usage > 75%"
+          annotations:
+            description: 'AWS Kafka cluster :  {{ $labels.cluster_name }} is using more than 75% of its disk space in region {{ $labels.region }}'
+            runbook: Check the disk usage and consider increasing the disk size of brokers and check retention configurations. If the issue persists, escalate to AWS support.
+            summary: Kafka Disk Usage > 75%
+          expr: |-
+            max(aws_kafka_data_logs_disk_used_average{cluster=~".*"}) by (cluster, cluster_name, dimension_Broker_ID, region, env) > 75
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "Kafka Partitions Offline"
+          annotations:
+            description: 'AWS Kafka cluster :  {{ $labels.cluster_name }} has had up to {{ $value }} offline partitions in the last 15 minutes in region {{ $labels.region }}. Offline partitions have no leader, so every producer and consumer of them is failing.'
+            runbook: The alert stays firing for 15 minutes after partitions recover, so check the live offline-partition count first. 1) In the MSK console (or `aws kafka list-nodes`), check which broker is down and whether a cluster operation such as AWS patching is running. 2) List the affected partitions in Kafdrop or with `kafka-topics.sh --describe --unavailable-partitions --bootstrap-server <all brokers>`. Replication-factor-1 topics go offline whenever their only broker restarts and recover when it is back. 3) If a broker has not recovered after 15 minutes, open an urgent AWS support case and tell the detection team which topics are affected.
+            summary: Kafka Partitions Offline
+          expr: |-
+            max(max_over_time(aws_kafka_offline_partitions_count_sum{cluster=~".*"}[15m])) by (cluster, cluster_name, region, env) > 0
+          for: 1m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "Kafka Under Min ISR Partitions"
+          annotations:
+            description: 'AWS Kafka cluster :  {{ $labels.cluster_name }} has {{ $value }} partitions with fewer in-sync replicas than min.insync.replicas in region {{ $labels.region }}. Producers writing to them with acks=all are failing.'
+            runbook: '1) In the MSK console, check whether a broker is restarting (patching, scaling, configuration update). With replication factor 2 and min.insync.replicas 2, one broker restart is enough to cause this. 2) List the affected partitions in Kafdrop or with `kafka-topics.sh --describe --under-min-isr-partitions --bootstrap-server <all brokers>`. 3) If no broker is restarting, look for a broker that is falling behind: check the Kafka disk and CPU alerts and the broker logs. 4) Tell the detection team that lead writes may be failing, and escalate to AWS support if a broker stays unhealthy.'
+            summary: Kafka Under Min ISR Partitions
+          expr: |-
+            sum(
+              max(aws_kafka_under_min_isr_partition_count_sum{cluster=~".*"}) by (cluster, cluster_name, dimension_Broker_ID, region, env)
+            ) by (cluster, cluster_name, region, env) > 0
+          for: 5m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "Kafka Under Replicated Partitions"
+          annotations:
+            description: 'AWS Kafka cluster :  {{ $labels.cluster_name }} has had under-replicated partitions for more than 30 minutes in region {{ $labels.region }} (currently {{ $value }}).'
+            runbook: A broker restart or a partition reassignment causes short under-replication that clears on its own. If it lasts longer, check in the MSK console that all brokers are running and no cluster operation is stuck, check whether a kafka-reassign-partitions job is still copying data, and check broker disk, CPU and network. Escalate to AWS support if a broker stays unhealthy.
+            summary: Kafka Under Replicated Partitions
+          expr: |-
+            sum(
+              max(aws_kafka_under_replicated_partitions_sum{cluster=~".*"}) by (cluster, cluster_name, dimension_Broker_ID, region, env)
+            ) by (cluster, cluster_name, region, env) > 0
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "Kafka High CPU Usage > 70%"
+          annotations:
+            description: 'AWS Kafka cluster :  {{ $labels.cluster_name }} broker {{ $labels.dimension_Broker_ID }} has CPU usage greater than 70% in region {{ $labels.region }}'
+            runbook: Check the CPU usage and number of partitions assigned per broker. Consider increasing number of brokers but only after thoroughly checking the cluster. Reach out to detection team before doing this.
+            summary: Kafka High CPU Usage > 70%
+          expr: |-
+            max(
+              aws_kafka_cpu_user_average{cluster=~".*"} + aws_kafka_cpu_system_average{cluster=~".*"}
+            ) by (cluster, cluster_name, dimension_Broker_ID, region, env) > 70
+            or
+            max(
+              aws_kafka_cpu_user_average{cluster=~".*"}
+            ) by (cluster, cluster_name, dimension_Broker_ID, region, env) > 70
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "Kafka Partitions With Fewer Than 3 Replicas"
+          annotations:
+            description: '{{ $value }} Kafka partitions in cluster {{ $labels.cluster }} have fewer than 3 replicas. A single broker restart (for example AWS patching) takes them below min.insync.replicas or offline.'
+            runbook: List them with the query `kafka_topic_partition_replicas{cluster="{{ $labels.cluster }}"} < 3`, or with `kafka-topics.sh --describe --bootstrap-server <all brokers>` and look for ReplicationFactor below 3. Fix whatever created new ones (hunters-provisioner, the hunting_pipeline Terraform module, or broker auto-create with default.replication.factor below 3), then raise the existing partitions to 3 replicas with kafka-reassign-partitions.sh.
+            summary: Kafka Partitions With Fewer Than 3 Replicas
+          expr: |-
+            count(
+              max(kafka_topic_partition_replicas{cluster=~".*"}) by (cluster, region, env, topic, partition) < 3
+            ) by (cluster, region, env) > 0
+          for: 30m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

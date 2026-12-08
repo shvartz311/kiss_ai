@@ -1,0 +1,59 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-argocd-apps"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "ArgoCD Application is unhealthy"
+          annotations:
+            argocd: https://argocd.internal.hntrsops.com/applications/argocd/{{ $labels.name }}
+            dashboard: https://hunters.app.cx498.coralogix.com/#/grafana/d/caa03546-88f5-42ee-9bd0-9673e21775af/argocd-teams-overview?orgId=4&var-owner_team={{ $labels.label_owner_team }}&var-cluster={{ $labels.project }}&var-namespace={{ $labels.dest_namespace }}&var-health_status={{ $labels.health_status }}&var-org_code={{ $labels.label_org_code }}
+            description: ArgoCD application `{{ $labels.name }}` is in `{{ $labels.health_status }}` state in namespace `{{ $labels.dest_namespace }}` for more than 15 minutes.
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook#ArgoCD-Application-is-unhealthy
+            summary: ArgoCD Application is unhealthy
+          expr: |-
+            sum(argocd_app_info{health_status!~"Healthy|Progressing",name!~"argocd-applications|aws-ebs-csi-driver.*",cluster=~".*"}) by (dest_namespace, name, project, health_status, cluster)
+            * on (name) group_left(label_owner_team, label_org_code) (max by(name, label_owner_team, label_org_code) (argocd_app_labels{cluster=~".*"}))
+          for: 15m
+          labels:
+            service: ArgoCD
+            severity: warning
+            team: devops
+        - alert: "ArgoCD Application is unhealthy"
+          annotations:
+            argocd: https://argocd.internal.hntrsops.com/applications/argocd/{{ $labels.name }}
+            dashboard: https://hunters.app.cx498.coralogix.com/#/grafana/d/caa03546-88f5-42ee-9bd0-9673e21775af/argocd-teams-overview?orgId=4&var-owner_team={{ $labels.label_owner_team }}&var-cluster={{ $labels.project }}&var-namespace={{ $labels.dest_namespace }}&var-health_status={{ $labels.health_status }}&var-org_code={{ $labels.label_org_code }}
+            description: ArgoCD application `{{ $labels.name }}` is in `{{ $labels.health_status }}` state in namespace `{{ $labels.dest_namespace }}` for more than 1 hour.
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook#ArgoCD-Application-is-unhealthy
+            summary: ArgoCD Application is unhealthy
+          expr: |-
+            sum(argocd_app_info{health_status!~"Healthy|Progressing",name!~"argocd-applications|aws-ebs-csi-driver.*",cluster=~".*"}) by (dest_namespace, name, project, health_status, cluster)
+            * on (name) group_left(label_owner_team, label_org_code) (max by(name, label_owner_team, label_org_code) (argocd_app_labels{cluster=~".*"}))
+          for: 60m
+          labels:
+            service: ArgoCD
+            severity: critical
+            team: devops
+        - alert: "ArgoCD Application is out of sync"
+          annotations:
+            argocd: https://argocd.internal.hntrsops.com/applications/argocd/{{ $labels.name }}
+            dashboard: https://hunters.app.cx498.coralogix.com/#/grafana/d/caa03546-88f5-42ee-9bd0-9673e21775af/argocd-teams-overview?orgId=4&var-owner_team={{ $labels.label_owner_team }}&var-cluster={{ $labels.project }}&var-namespace={{ $labels.dest_namespace }}&var-sync_status={{ $labels.sync_status }}&var-org_code={{ $labels.label_org_code }}
+            description: ArgoCD application `{{ $labels.name }}` is in OutOfSync state in namespace `{{ $labels.dest_namespace }}` for more than 1 hour.
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook#ArgoCD-Application-is-out-of-sync
+            summary: ArgoCD Application is out of sync
+          expr: "sum(argocd_app_info{name!~\"argocd-applications|aws-ebs-csi-driver.*\", sync_status!=\"Synced\",cluster=~\".*\"}) by (dest_namespace, name, project, sync_status, cluster) \n* on(name) group_left(label_owner_team, label_org_code) (max by(name, label_owner_team, label_org_code) (argocd_app_labels{cluster=~\".*\"}))"
+          for: 60m
+          labels:
+            service: ArgoCD
+            severity: warning
+            team: devops

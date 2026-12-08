@@ -1,0 +1,100 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-scaleops"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "ScaleOpsHealthCheckAdmissionsFailure"
+          annotations:
+            description: Scaleops health check is failing for scaleops-admissions for more than 15 minutes.
+            runbook: Check events and logs for the scaleops-<region>-<env>-admissions pod in the scaleops-system namespace
+            summary: ScaleOps Admissions health check failure
+          expr: |-
+            max by (cluster, region, env) (scaleops_health_check_admissions{cluster="staging-eks"}) == 0
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ScaleOpsHealthCheckAgentFailure"
+          annotations:
+            description: Scaleops health check is failing for scaleops-agent for more than 15 minutes.
+            runbook: Check events and logs for the scaleops-agent pod in the scaleops-system namespace
+            summary: ScaleOps Agent health check failure
+          expr: |-
+            max by (cluster, region, env) (scaleops_health_check_agent{cluster="staging-eks"}) == 0
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ScaleOpsHealthCheckRecommenderFailure"
+          annotations:
+            description: Scaleops health check is failing for scaleops-recommender for more than 15 minutes.
+            runbook: Check events and logs for the scaleops-recommender pod in the scaleops-system namespace
+            summary: ScaleOps Recommender health check failure
+          expr: |-
+            max by (cluster, region, env) (scaleops_health_check_recommender{cluster="staging-eks"}) == 0
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ScaleOpsHealthCheckUpdaterFailure"
+          annotations:
+            description: Scaleops health check is failing for scaleops-updater for more than 15 minutes.
+            runbook: Check events and logs for the scaleops-updater pod in the scaleops-system namespace
+            summary: ScaleOps Updater health check failure
+          expr: |-
+            max by (cluster, region, env) (scaleops_health_check_updater{cluster="staging-eks"}) == 0
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ScaleOpsHealthCheckPrometheusServerFailure"
+          annotations:
+            description: Scaleops health check is failing for scaleops-prometheus-server for more than 15 minutes.
+            runbook: Check events and logs for the scaleops-prometheus-server pod in the scaleops-system namespace
+            summary: ScaleOps Prometheus Server health check failure
+          expr: |-
+            max by (cluster, region, env) (scaleops_health_check_prometheus_server{cluster="staging-eks"}) == 0
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ScaleOpsHealthCheckKubeStateMetricsFailure"
+          annotations:
+            description: Scaleops health check is failing for scaleops-kube-state-metrics for more than 15 minutes.
+            runbook: Check events and logs for the scaleops-kube-state-metrics pod in the scaleops-system namespace
+            summary: ScaleOps kube-state-metrics health check failure
+          expr: |-
+            max by (cluster, region, env) (scaleops_health_check_kube_state_metrics{cluster="staging-eks"}) == 0
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "ScaleOpsHealthCheckDashboardsFailure"
+          annotations:
+            description: Scaleops health check is failing for scaleops-dashboards for more than 15 minutes.
+            runbook: Check events and logs for the scaleops-dashboards pod in the scaleops-system namespace
+            summary: ScaleOps Dashboards health check failure
+          expr: |-
+            max by (cluster, region, env) (scaleops_health_check_dashboards{cluster="staging-eks"}) == 0
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

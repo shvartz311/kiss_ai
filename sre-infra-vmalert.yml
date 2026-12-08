@@ -1,0 +1,138 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "sre-infra-vmalert"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "SreInfra"
+      rules:
+        - alert: "VMAlertDown"
+          annotations:
+            description: VMAlert metrics is not being scraped for 5 minutes, this indicates that VMAlert is not in ready state.
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook#VMAlert-is-down
+            summary: VMAlert metrics are absent in the last 5 minutes
+          expr: |-
+            absent(up{job=~"vmalert.*", cluster=~".*"} == 1)
+          for: 5m
+          labels:
+            service: SRE
+            severity: critical
+            team: sre
+        - alert: "VMAlertConfigurationReloadFailure"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/LzldHAVnz/victoriametrics-vmalert?orgId=4&var-cluster={{ $labels.cluster }}
+            description: Configuration reload failed for vmalert in cluster {{ $labels.cluster }}. Check vmalert's logs for detailed error message.
+            summary: Configuration reload failed for vmalert in cluster {{ $labels.cluster }}
+          expr: |-
+            vmalert_config_last_reload_successful{cluster=~".*"} != 1
+          for: 5m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "VMAlertAlertingRulesError"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/LzldHAVnz/victoriametrics-vmalert?orgId=4&var-cluster={{ $labels.cluster }}&var-group={{ $labels.group }}
+            description: Alerting rules execution is failing for {{ $labels.alertname }} from group {{ $labels.group }} in file {{ $labels.file }}. Check vmalert's logs for detailed error message.
+            summary: Alerting rules are failing for vmalert in cluster {{ $labels.cluster }}
+          expr: |-
+            sum(increase(vmalert_alerting_rules_errors_total{cluster=~".*"}[30m])) without(id) > 3
+          for: 15m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "VMAlertAlertingRulesMassEvaluationFailure"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/LzldHAVnz/victoriametrics-vmalert?orgId=4&var-cluster={{ $labels.cluster }}
+            description: More than 50 distinct alerting rules are failing to evaluate in cluster {{ $labels.cluster }}. This is broader than a single bad rule expression - it means vmalert is largely unable to evaluate, so alerts served by this instance may be silently not evaluated at all and their absence must not be read as healthy. Check vmalert's logs and its datasource connectivity. Per-rule detail is in the VMAlertAlertingRulesError warning alerts firing alongside this one.
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook
+            summary: vmalert in cluster {{ $labels.cluster }} is failing to evaluate a large number of alerting rules
+          expr: |-
+            count by (cluster) (sum without(id) (increase(vmalert_alerting_rules_errors_total{cluster=~".*"}[5m])) > 0) > 50
+          for: 10m
+          labels:
+            service: SRE
+            severity: critical
+            team: sre
+        - alert: "VMAlertRecordingRulesError"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/LzldHAVnz/victoriametrics-vmalert?orgId=4&var-cluster={{ $labels.cluster }}&var-group={{ $labels.group }}
+            description: Recording rules execution is failing for "{{ $labels.recording }}" from group "{{ $labels.group }}" in file "{{ $labels.file }}". Check vmalert's logs for detailed error message.
+            summary: Recording rules are failing for vmalert in cluster {{ $labels.cluster }}
+          expr: |-
+            sum(increase(vmalert_recording_rules_errors_total{cluster=~".*"}[30m])) without(id) > 3
+          for: 15m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "VMAlertRecordingRulesNoData"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/LzldHAVnz/victoriametrics-vmalert?orgId=4&var-cluster={{ $labels.cluster }}&var-group={{ $labels.group }}
+            description: Recording rule "{{ $labels.recording }}" from group "{{ $labels.group }}" in file "{{ $labels.file }}" produces 0 samples over the last 30min. It might be caused by a misconfiguration or incorrect query expression.
+            summary: Recording rule {{ $labels.recording }} ({{ $labels.group }}) in cluster {{ $labels.cluster }} is not producing samples
+          expr: |-
+            sum(vmalert_recording_rules_last_evaluation_samples{cluster=~".*"}) without(id) < 1
+          for: 30m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "VMAlertMissedIterations"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/LzldHAVnz/victoriametrics-vmalert?orgId=4&var-cluster={{ $labels.cluster }}&var-group={{ $labels.group }}
+            description: vmalert is missing rules evaluations for group "{{ $labels.group }}" in file "{{ $labels.file }}". The group evaluation time takes longer than the configured evaluation interval. This may result in missed alerting notifications or recording rules samples. Try increasing evaluation interval or concurrency of group "{{ $labels.group }}". See https://docs.victoriametrics.com/vmalert/#groups. If rule expressions are taking longer than expected, please see https://docs.victoriametrics.com/troubleshooting/#slow-queries.
+            summary: vmalert in cluster {{ $labels.cluster }} is missing iterations
+          expr: |-
+            increase(vmalert_iteration_missed_total{cluster=~".*"}[5m]) > 0
+          for: 15m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "VMAlertRemoteWriteErrors"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/LzldHAVnz/victoriametrics-vmalert?orgId=4&var-cluster={{ $labels.cluster }}
+            description: vmalert is failing to push metrics generated via alerting or recording rules to the configured remote write URL. Check vmalert's logs for detailed error message.
+            summary: vmalert in cluster {{ $labels.cluster }} is failing to push metrics to remote write URL
+          expr: |-
+            increase(vmalert_remotewrite_errors_total{cluster=~".*"}[5m]) > 0
+          for: 15m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "VMAlertRemoteWriteDroppingData"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/LzldHAVnz/victoriametrics-vmalert?orgId=4&var-cluster={{ $labels.cluster }}
+            description: vmalert is failing to send results of alerting or recording rules to the configured remote write URL. This may result in gaps in recording rules or alerts state. Check vmalert's logs for detailed error message.
+            summary: vmalert in cluster {{ $labels.cluster }} is dropping data when pushing to remote write URL
+          expr: |-
+            increase(vmalert_remotewrite_dropped_rows_total{cluster=~".*"}[5m]) > 0
+          for: 15m
+          labels:
+            service: SRE
+            severity: warning
+            team: sre
+        - alert: "VMAlertAlertmanagerErrors"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/LzldHAVnz/victoriametrics-vmalert?orgId=4&var-cluster={{ $labels.cluster }}
+            description: vmalert is failing to send alert notifications to "{{ $labels.addr }}". This is the last hop before alerts stop reaching anyone, so their absence must not be read as healthy. Check vmalert's logs for detailed error message.
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/Runbook
+            summary: vmalert in cluster {{ $labels.cluster }} is failing to send notifications to Alertmanager
+          expr: |-
+            increase(vmalert_alerts_send_errors_total{cluster=~".*"}[5m]) > 0
+          for: 15m
+          labels:
+            service: SRE
+            severity: critical
+            team: sre

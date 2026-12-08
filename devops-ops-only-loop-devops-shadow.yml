@@ -1,0 +1,32 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-ops-only-loop-devops-shadow"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsOpsOnly"
+      rules:
+        - alert: "LoopDevopsShadowFailed"
+          annotations:
+            description: Job {{ $labels.job_name }} in namespace loop failed in the last 24h. Today's shadow proposals, outcome labels and digest on the PVC loop-devops-shadow are missing or partial, so the shadow scorecard (what Loop would have done against what people did) has a gap for the day. Two failed days in a row stop the promotion clock for every runbook.
+            runbook: 'Read the failure with `kubectl -n loop logs job/<job-name>` (the pull needs the Slack and PagerDuty tokens from the ExternalSecret loop-devops-shadow and Bedrock through the IRSA role hunters-ops-loop-devops-shadow-irsa; the Monday backtest also needs /tmp). Once fixed, rerun from the CronJob with `kubectl -n loop create job loop-devops-shadow-rerun-<n> --from=cronjob/loop-devops-shadow`: pull covers the last 24h, so a rerun the same day loses nothing, and outcomes retries items it could not label.'
+            summary: The Loop DevOps shadow run failed
+          expr: |-
+            max by (cluster, namespace, job_name) (
+              (kube_job_status_failed{cluster=~".*", namespace="loop", job_name=~"loop-devops-shadow-.*"} > 0)
+                and on(cluster, namespace, job_name)
+                (time() - kube_job_created{cluster=~".*", namespace="loop", job_name=~"loop-devops-shadow-.*"} < 86400)
+            )
+          for: 5m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops

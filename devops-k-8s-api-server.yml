@@ -1,0 +1,55 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-k-8s-api-server"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "EKSAPIserverHigh4xxErrors"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/R6abPf9Zz/eks-api-server-overview?orgId=4&var-cluster={{ $labels.cluster }}
+            description: EKS API server is experiencing high 4xx errors (excluding 404s) for resource {{ $labels.resource }} and verb {{ $labels.verb }} with status code {{ $labels.code }} in cluster {{ $labels.cluster }}
+            runbook: https://cyberhunter.atlassian.net/wiki/spaces/ENG/pages/1154285570/DevOps+Runbooks#EKS-APIserver-High-4xx-Errors
+            summary: EKSAPIserverHigh4xxErrors
+          expr: |-
+            sum(rate(apiserver_request_total{code=~"4[0-9][0-9]",code!="404",resource!="",cluster=~".*"}[5m])) by (verb,resource,code,cluster) > 15
+          for: 15m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "EKSAPIserverHigh5xxErrors"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/R6abPf9Zz/eks-api-server-overview?orgId=4&var-cluster={{ $labels.cluster }}
+            description: EKS API server is experiencing high 5xx errors for resource {{ $labels.resource }} and verb {{ $labels.verb }} with status code {{ $labels.code }} in cluster {{ $labels.cluster }}
+            runbook: Check EKS API server logs to understand the service account creating the requests and reach out to the relevant team along with AWS support
+            summary: EKSAPIserverHigh5xxErrors
+          expr: |-
+            sum(rate(apiserver_request_total{code=~"[5]..",resource!="",cluster=~".*"}[5m])) by (verb,resource,code,cluster) > 10
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "EKSAPIserverP99HighLatency"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/R6abPf9Zz/eks-api-server-overview?orgId=4&var-cluster={{ $labels.cluster }}
+            description: EKS API server is experiencing high P99 latency of more than 1s for verb {{ $labels.verb }} in cluster {{ $labels.cluster }} for more than 20 minutes
+            runbook: Check EKS API server logs to understand the service account creating the load and reach out to the relevant team along with AWS support
+            summary: EKSAPIserverP99HighLatency
+          expr: |-
+            histogram_quantile(0.99, sum(rate(apiserver_request_duration_seconds_bucket{verb=~"POST|PATCH",cluster=~".*"}[5m])) by (le,verb,cluster)) > 1
+          for: 20m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops

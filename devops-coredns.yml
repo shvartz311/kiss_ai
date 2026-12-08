@@ -1,0 +1,128 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-coredns"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "Devops"
+      rules:
+        - alert: "CoreDNSLatencyHigh"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/k8s_system_coredns/coredns?orgId=4&refresh=30s&var-cluster={{ $labels.cluster }}&var-instance=All&var-protocol=udp&var-resolution=30s&var-job=coredns&from=now-1h&to=now
+            description: CoreDNS has 99th percentile latency of '{{ $value }}' seconds in cluster '{{ $labels.cluster }}' for server {{ $labels.server }} zone {{ $labels.zone }} .
+            summary: CoreDNS is experiencing high 99th percentile latency.
+          expr: |-
+            histogram_quantile(0.99, sum(rate(coredns_dns_request_duration_seconds_bucket{job="coredns",cluster=~".*"}[5m])) by(le,cluster,region,server,zone,env)) > 4
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "CoreDNSErrorsHigh"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/k8s_system_coredns/coredns?orgId=4&refresh=30s&var-cluster={{ $labels.cluster }}&var-instance=All&var-protocol=udp&var-resolution=30s&var-job=coredns&from=now-1h&to=now
+            description: CoreDNS is returning SERVFAIL for  {{ $value }}  of requests in cluster '{{ $labels.cluster }}'.
+            summary: CoreDNS is returning SERVFAIL.
+          expr: |-
+            sum(rate(coredns_dns_responses_total{job="coredns",rcode="SERVFAIL",cluster=~".*"}[5m])) by (cluster,region, env)
+              /
+            sum(rate(coredns_dns_responses_total{job="coredns",cluster=~".*"}[5m])) by (cluster,region, env) > 0.03
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "CoreDNSForwardLatencyHigh"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/k8s_system_coredns/coredns?orgId=4&refresh=30s&var-cluster={{ $labels.cluster }}&var-instance=All&var-protocol=udp&var-resolution=30s&var-job=coredns&from=now-1h&to=now
+            description: CoreDNS has 99th percentile latency of {{ $value  | humanizePercentage }} seconds forwarding requests to '{{ $labels.to }}' in cluster '{{ $labels.cluster }}'.
+            summary: CoreDNS is experiencing high latency forwarding requests.
+          expr: |-
+            histogram_quantile(0.99, sum(rate(coredns_forward_request_duration_seconds_bucket{job="coredns",cluster=~".*"}[5m])) by(to,le,cluster,region, env)) > 4
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "CoreDNSForwardErrorsHigh"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/k8s_system_coredns/coredns?orgId=4&refresh=30s&var-cluster={{ $labels.cluster }}&var-instance=All&var-protocol=udp&var-resolution=30s&var-job=coredns&from=now-1h&to=now
+            description: CoreDNS is returning SERVFAIL for {{ $value | humanizePercentage }} of forward requests to {{ $labels.to }}.
+            summary: CoreDNS is returning SERVFAIL for forward requests.
+          expr: |-
+            sum(rate(coredns_forward_responses_total{job="coredns",rcode="SERVFAIL",cluster=~".*"}[5m])) by (to, cluster, region, env)
+              /
+            sum(rate(coredns_forward_responses_total{job="coredns",cluster=~".*"}[5m])) by (to, cluster, region, env) > 0.03
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "CoreDNSForwardHealthcheckFailureCount"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/k8s_system_coredns/coredns?orgId=4&refresh=30s&var-cluster={{ $labels.cluster }}&var-instance=All&var-protocol=udp&var-resolution=30s&var-job=coredns&from=now-1h&to=now
+            description: CoreDNS health checks have failed to upstream server '{{ $labels.to }}' in cluster '{{ $labels.cluster }}'.
+            summary: CoreDNS health checks have failed to upstream server.
+          expr: |-
+            sum(rate(coredns_forward_healthcheck_failures_total{job="coredns",cluster=~".*"}[5m])) by (to,cluster,region,env,pod) * on (pod) group_left(node) max by (pod,node) (kube_pod_info{namespace="kube-system",cluster=~".*"}) > 0
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "CoreDNSForwardHealthcheckBrokenCount"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/k8s_system_coredns/coredns?orgId=4&refresh=30s&var-cluster={{ $labels.cluster }}&var-instance=All&var-protocol=udp&var-resolution=30s&var-job=coredns&from=now-1h&to=now
+            description: CoreDNS health checks have failed for all upstream servers in cluster *{{ $labels.cluster }}*.
+            summary: CoreDNS health checks have failed for all upstream servers.
+          expr: |-
+            sum(rate(coredns_forward_healthcheck_broken_total{job="coredns",cluster=~".*"}[5m])) by (cluster,region,env,pod) * on (pod) group_left(node) max by (pod,node) (kube_pod_info{namespace="kube-system",cluster=~".*"}) > 0
+          for: 10m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "CoreDNS - Memory usage is higher than 80% of limit for more than 10 minutes"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/k8s_system_coredns/coredns?orgId=4&refresh=30s&var-cluster={{ $labels.cluster }}&var-instance=All&var-protocol=udp&var-resolution=30s&var-job=coredns&from=now-1h&to=now
+            summary: CoreDNS - Memory usage is higher than 80% of limit for more than 10 minutes
+            usage: '{{ $value }}%'
+          expr: "100 * (avg (container_memory_working_set_bytes{pod=~\"coredns.*\",cluster=~\".*\"}) by (pod, cluster, region, env))/ \non (pod, cluster, region)(avg (container_spec_memory_limit_bytes{pod=~\"coredns.*\",cluster=~\".*\"} ) by (pod, cluster, region, env)) > 80"
+          for: 10m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "CoreDNS - Memory usage is higher than 95% of limit"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/k8s_system_coredns/coredns?orgId=4&refresh=30s&var-cluster={{ $labels.cluster }}&var-instance=All&var-protocol=udp&var-resolution=30s&var-job=coredns&from=now-1h&to=now
+            summary: CoreDNS - Memory usage is higher than 95% of limit
+            usage: '{{ $value }}%'
+          expr: "100 * (avg (container_memory_working_set_bytes{pod=~\"coredns.*\",cluster=~\".*\"}) by (pod, cluster, region, env))/ \non (pod, cluster, region)(avg (container_spec_memory_limit_bytes{pod=~\"coredns.*\",cluster=~\".*\"} ) by (pod, cluster, region, env)) >= 95"
+          for: 1m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "CoreDNSAbsent"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/grafana/d/k8s_system_coredns/coredns?orgId=4&refresh=30s&var-cluster={{ $labels.cluster }}&var-instance=All&var-protocol=udp&var-resolution=30s&var-job=coredns&from=now-1h&to=now
+            description: CoreDNS has dissapeared from Prometheus service discovery
+            summary: CoreDNSAbsent
+          expr: |-
+            absent(up{job="coredns",cluster=~".*"} == 1)
+          for: 10m
+          labels:
+            cluster: test-cluster
+            region: test-region
+            service: DevOps
+            severity: critical
+            team: devops

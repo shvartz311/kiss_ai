@@ -1,0 +1,65 @@
+---
+# Source: alerts/templates/prometheusRule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: "devops-karpenter-only-karpenter"
+  labels:
+    helm.sh/chart: alerts-0.2.0
+    app.kubernetes.io/name: alerts
+    app.kubernetes.io/instance: alerts
+    app.kubernetes.io/managed-by: Helm
+    ruleHandler: prometheus
+spec:
+  groups:
+    - name: "DevopsKarpenterOnly"
+      rules:
+        - alert: "Karpenter Nodepool 80% Full"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/#/grafana/d/ta8I9Q67Z/karpenter-capacity-v1?orgId=4&refresh=30s&var-env={{ $labels.env }}&var-region={{ $labels.region }}&var-cluster={{ $labels.cluster }}&var-nodepool={{ $labels.nodepool }}&var-zone=All&var-arch=All&var-capacity_type=All&var-instance_type=All&var-distribution_filter=nodepool&var-query0=
+            description: Nodepool {{ $labels.nodepool }} launched {{ $value }}% {{ $labels.resource_type }} resources of the limit.
+            summary: Nodepool almost full, you should increase limits.
+          expr: "sum by (nodepool,resource_type,cluster,region,env) (\n  karpenter_nodepools_usage{cluster=~\".*\", nodepool!~\"silverbolt-ondemand|airflow-workers-ondemand|airflow-workers-arm|general-us-west-2c|general-us-west-2d|spark-streaming-executors\"}\n)\n/ \nsum by (nodepool,resource_type,cluster,region,env) (\n  karpenter_nodepools_limit{cluster=~\".*\", nodepool!~\"silverbolt-ondemand|airflow-workers-ondemand|airflow-workers-arm|general-us-west-2c|general-us-west-2d|spark-streaming-executors\"}\n) * 100 >= 80"
+          for: 15m
+          labels:
+            service: DevOps
+            severity: warning
+            team: devops
+        - alert: "Karpenter Nodepool 90% Full"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/#/grafana/d/ta8I9Q67Z/karpenter-capacity-v1?orgId=4&refresh=30s&var-env={{ $labels.env }}&var-region={{ $labels.region }}&var-cluster={{ $labels.cluster }}&var-nodepool={{ $labels.nodepool }}&var-zone=All&var-arch=All&var-capacity_type=All&var-instance_type=All&var-distribution_filter=nodepool&var-query0=
+            description: Nodepool {{ $labels.nodepool }} launched {{ $value }}% {{ $labels.resource_type }} resources of the limit.
+            summary: Nodepool almost full, you should increase limits.
+          expr: "sum by (nodepool,resource_type,cluster,region,env) (\n  karpenter_nodepools_usage{cluster=~\".*\", nodepool!~\"silverbolt-ondemand|airflow-workers-ondemand|airflow-workers-arm|general-us-west-2c|general-us-west-2d|spark-streaming-executors\"}\n)\n/ \nsum by (nodepool,resource_type,cluster,region,env) (\n  karpenter_nodepools_limit{cluster=~\".*\", nodepool!~\"silverbolt-ondemand|airflow-workers-ondemand|airflow-workers-arm|general-us-west-2c|general-us-west-2d|spark-streaming-executors\"}\n) * 100 >= 90"
+          for: 15m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "Karpenter Cloudprovider Errors"
+          annotations:
+            dashboard: https://hunters.app.cx498.coralogix.com/#/grafana/d/fdusq1f2alerke/karpenter-performance-v1?orgId=4&refresh=30s&var-env={{ $labels.env }}&var-region={{ $labels.region }}&var-cluster={{ $labels.cluster }}&var-controller=
+            description: Karpenter received an error during an api call to the cloud provider.
+            summary: Karpenter Cloudprovider Errors
+          expr: |-
+            increase(karpenter_cloudprovider_errors_total{controller!~"node.termination|nodeclaim.termination", error!="NodeClaimNotFoundError", cluster=~".*"}[10m]) > 0
+          for: 1h
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops
+        - alert: "Node Pool is full"
+          annotations:
+            description: Node pool *{{ $labels.nodepool }}* in {{ $labels.cluster }} is >= 90% full based on the {{ $labels.resource_type }} limit
+            runbook: Reach out to applicable team to determine if limits on node pool should be increased in the karpenter helm chart
+            summary: Node Pool is full
+          expr: |-
+            sum(karpenter_nodes_allocatable{cluster=~".*", nodepool!~"silverbolt-ondemand|airflow-workers-ondemand|airflow-workers-arm|general-us-west-2c|general-us-west-2d|spark-streaming-executors"}) by (resource_type, cluster, nodepool, region, env)
+            /
+            sum(karpenter_nodepools_limit{cluster=~".*", nodepool!~"silverbolt-ondemand|airflow-workers-ondemand|airflow-workers-arm|general-us-west-2c|general-us-west-2d|spark-streaming-executors"}) by (resource_type, cluster, nodepool, region, env)
+            >= 0.9
+          for: 15m
+          labels:
+            service: DevOps
+            severity: critical
+            team: devops

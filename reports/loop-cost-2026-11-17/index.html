@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Loop: what it costs, what to change, and where the PRs stand (17 Nov 2026)</title>
+<style>
+  body { font: 16px/1.55 Georgia, "Times New Roman", serif; color: #1f2933; max-width: 760px; margin: 2.5rem auto; padding: 0 1.2rem; }
+  h1 { font-size: 1.7rem; line-height: 1.25; margin-bottom: .3rem; }
+  h2 { font-size: 1.25rem; margin-top: 2.4rem; border-bottom: 1px solid #d9dee3; padding-bottom: .25rem; }
+  .sub { color: #52606d; margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; font: 14px/1.4 Helvetica, Arial, sans-serif; margin: 1rem 0; }
+  th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid #d9dee3; vertical-align: top; }
+  th { font-weight: 600; background: #f4f6f8; }
+  td.n { text-align: right; white-space: nowrap; }
+  svg { width: 100%; height: auto; margin: 1rem 0 .4rem; }
+  svg text { font-family: Helvetica, Arial, sans-serif; fill: #1f2933; }
+  .ct { font-size: 13px; font-weight: 600; }
+  .cl { font-size: 12px; fill: #52606d; }
+  .cv { font-size: 12px; }
+  .msg { background: #f4f6f8; border-left: 3px solid #3b6ea5; padding: .8rem 1.1rem; font: 15px/1.5 Helvetica, Arial, sans-serif; }
+  .msg p { margin: .55rem 0; }
+  code { font-size: .88em; background: #f4f6f8; padding: 0 .25em; }
+  .src { color: #52606d; font-size: .88rem; }
+</style>
+</head>
+<body>
+
+<h1>Loop: what it costs, what to change, and where the PRs stand</h1>
+<p class="sub">17 November 2026, about 22:10 UTC. Ticket: <a href="https://cyberhunter.atlassian.net/browse/RND-202418">https://cyberhunter.atlassian.net/browse/RND-202418</a></p>
+
+<p>Loop is our second pull request reviewer; Patch is the first. In five repositories a pull request (PR) can merge on the two of them agreeing, so there the review gates the merge. Since this afternoon Loop also reviews every other repository, where its review is only a comment. This page calls the first group "the five" and the second "advisory".</p>
+<p>Loop sends a PR to one of two models. Astra (gpt-6-astra) is the strong and expensive one. Sol (gpt-6.1-sol) costs a fifth to a tenth as much. A PR goes to Astra when it changes more than 400 lines or 15 files, or touches protected files such as infrastructure and access rules.</p>
+
+<h2>1. Where the PRs stand</h2>
+<table>
+<tr><th>PR</th><th>What it is</th><th>State</th><th>Waits for</th></tr>
+<tr><td><a href="https://github.com/hunters-ai/loop/pull/218">218</a></td><td>The advisory budget, the five first in the queue, a quiet wait after a push. All off until switched on.</td><td>Merged at 20:31 UTC on your word.</td><td>Nothing</td></tr>
+<tr><td><a href="https://github.com/hunters-ai/loop/pull/223">223</a></td><td>Switches 218 on: the five named, 400 dollars a day for advisory repos, a 5 minute wait, the new image.</td><td>Merged at 21:37 UTC on your word ("1a" in the other chat). Live since 21:41: the Loop pod runs the new image with these settings.</td><td>Nothing</td></tr>
+<tr><td><a href="https://github.com/hunters-ai/loop/pull/222">222</a></td><td>Review only the new commits after a push. Off until switched on.</td><td>Merged at 21:29 UTC on your word, both reviewers clean. Still off, and not yet in the image that runs.</td><td>The change you chose in the other chat (section 4), then a new image and a settings PR.</td></tr>
+<tr><td><a href="https://github.com/hunters-ai/loop/pull/224">224</a></td><td>Loop approves a PR that Patch wrote, once both are clean. Off until switched on.</td><td>The three findings of the first round are fixed and main is merged in. Both reviewers clean on the second round (21:54 UTC), tests pass.</td><td>Your word to merge (or one approval from a second person), then a decision where to switch it on.</td></tr>
+<tr><td><a href="https://github.com/hunters-ai/loop/pull/221">221</a></td><td>Post a partial review when the budget runs out.</td><td>Closed, since you want full reviews only. I closed it with a comment from your account; it can be reopened.</td><td>Nothing</td></tr>
+</table>
+<p>224 touches protected files and you are its author, so its merge check stays red until a second person approves or you tell me to merge it as admin, as with 218, 222 and 223.</p>
+<p>Your task in the other chat (started 21:22 UTC) merged 222 and 223 and is working on three more things: the change to the new-commits-only review, a design for very large PRs, and draft PR <a href="https://github.com/hunters-ai/loop/pull/225">225</a>, which makes Loop count a cache write at the price we are billed.</p>
+
+<h2>2. What Loop costs</h2>
+<table>
+<tr><th>Period</th><th>Scope</th><th class="n">Per day</th><th class="n">Per 30 days</th></tr>
+<tr><td>3 to 16 November, measured</td><td>the repositories covered then</td><td class="n">$212</td><td class="n">about $6,400</td></tr>
+<tr><td>Working days of last week (9 to 13 November), measured</td><td>the same</td><td class="n">$149 to $435, mean $313</td><td class="n"></td></tr>
+<tr><td>17 November up to 21:59 UTC, measured</td><td>every repository since 17:21</td><td class="n">$863 so far</td><td class="n"></td></tr>
+<tr><td>A working day from now if nothing stops it, estimated by the task in the other chat</td><td>every repository</td><td class="n">about $1,065 ($930 to $1,175)</td><td class="n">about $26,200</td></tr>
+<tr><td>The ceiling Loop stops at</td><td>every repository</td><td class="n">$700</td><td class="n">$21,000</td></tr>
+</table>
+<p>These are Loop's own dollars. The AWS bill is about 12% higher, because AWS charges more for one kind of token (text stored for re-reading, a "cache write") than Loop's price list says. Today's $863 is about $970 on the bill, for 297 PRs, so about $3.30 a PR. The estimate of $26,200 a month is about $29,000 billed. Draft PR 225 puts the billed prices into Loop.</p>
+<p><b>Correction.</b> The first version of this page said a normal day would cost $520 to $720, and gave $485 as today's spend. The first number came from a replay made before the other repositories were switched on; today's data shows it was too low. The second was only the part of the day after 17:05 UTC, because the counter I summed did not exist before 16:54. The charts below still show that window, 17:05 to 21:13 UTC: 339 review turns, $485. In it the first hour is inflated by a one-time pass over PRs that were already open.</p>
+<p>What this means for tomorrow: by the other task's estimate a busy working day reaches the $700 ceiling at about 18:00 UTC, and Loop then holds reviews until midnight UTC. The advisory repos stood at $372 at 21:59 today, under their $400 limit.</p>
+<svg viewBox="0 0 640 250" role="img" aria-label="Dollars per hour">
+<text x="0" y="16" class="ct">Dollars per hour on 17 Nov (UTC). The last hour is 13 minutes long.</text>
+<line x1="50" y1="205.0" x2="630" y2="205.0" stroke="#d9dee3"/>
+<text x="44" y="209.0" text-anchor="end" class="cl">$0</text>
+<line x1="50" y1="156.1" x2="630" y2="156.1" stroke="#d9dee3"/>
+<text x="44" y="160.1" text-anchor="end" class="cl">$50</text>
+<line x1="50" y1="107.2" x2="630" y2="107.2" stroke="#d9dee3"/>
+<text x="44" y="111.2" text-anchor="end" class="cl">$100</text>
+<line x1="50" y1="58.3" x2="630" y2="58.3" stroke="#d9dee3"/>
+<text x="44" y="62.3" text-anchor="end" class="cl">$150</text>
+<rect x="70.5" y="203.1" width="73.0" height="1.9" fill="#3b6ea5"/>
+<rect x="70.5" y="45.0" width="73.0" height="158.1" fill="#b4532a"/>
+<text x="107.0" y="40.0" text-anchor="middle" class="cv">$164</text>
+<text x="107.0" y="221" text-anchor="middle" class="cl">17:00</text>
+<rect x="184.5" y="157.5" width="73.0" height="47.5" fill="#3b6ea5"/>
+<rect x="184.5" y="65.4" width="73.0" height="92.1" fill="#b4532a"/>
+<text x="221.0" y="60.4" text-anchor="middle" class="cv">$143</text>
+<text x="221.0" y="221" text-anchor="middle" class="cl">18:00</text>
+<rect x="298.5" y="169.9" width="73.0" height="35.1" fill="#3b6ea5"/>
+<rect x="298.5" y="117.1" width="73.0" height="52.8" fill="#b4532a"/>
+<text x="335.0" y="112.1" text-anchor="middle" class="cv">$90</text>
+<text x="335.0" y="221" text-anchor="middle" class="cl">19:00</text>
+<rect x="412.5" y="159.7" width="73.0" height="45.3" fill="#3b6ea5"/>
+<rect x="412.5" y="137.9" width="73.0" height="21.8" fill="#b4532a"/>
+<text x="449.0" y="132.9" text-anchor="middle" class="cv">$69</text>
+<text x="449.0" y="221" text-anchor="middle" class="cl">20:00</text>
+<rect x="526.5" y="196.2" width="73.0" height="8.8" fill="#3b6ea5"/>
+<rect x="526.5" y="185.1" width="73.0" height="11.0" fill="#b4532a"/>
+<text x="563.0" y="180.1" text-anchor="middle" class="cv">$20</text>
+<text x="563.0" y="221" text-anchor="middle" class="cl">21:00</text>
+<rect x="50" y="233" width="12" height="12" fill="#b4532a"/><text x="68" y="244" class="cl">repos where Loop only comments (advisory)</text>
+<rect x="340" y="233" width="12" height="12" fill="#3b6ea5"/><text x="358" y="244" class="cl">the five repos where the review gates the merge</text>
+</svg>
+
+<h2>3. Where the dollars go</h2>
+<p>The numbers in this section are for the window of the charts (17:05 to 21:13 UTC), in Loop's own dollars. Astra did 204 of the turns and took $454, which is 94% of the window's spend. Sol did 88 turns for $15.21. Over the whole day Astra's share is 91%.</p>
+<svg viewBox="0 0 640 106" role="img" aria-label="Average cost of one review turn, by model">
+<text x="0" y="16" class="ct">Average cost of one review turn, by model</text>
+<text x="202" y="48" text-anchor="end" class="cl">Astra (gpt-6-astra), the strong one</text>
+<rect x="210" y="30" width="195.0" height="26" fill="#b4532a"/>
+<text x="411.0" y="48" class="cv">$2.23  (204 turns)</text>
+<text x="202" y="84" text-anchor="end" class="cl">Sol (gpt-6.1-sol), the cheap one</text>
+<rect x="210" y="66" width="15.1" height="26" fill="#3b6ea5"/>
+<text x="231.1" y="84" class="cv">$0.17  (88 turns)</text>
+</svg>
+<p>On Astra the price follows the size of the PR, because most of what a review pays for is reading.</p>
+<svg viewBox="0 0 640 142" role="img" aria-label="What an Astra review pays for">
+<text x="0" y="16" class="ct">What an Astra review pays for</text>
+<text x="202" y="48" text-anchor="end" class="cl">reading new text (the diff, files)</text>
+<rect x="210" y="30" width="195.0" height="26" fill="#b4532a"/>
+<text x="411.0" y="48" class="cv">63%</text>
+<text x="202" y="84" text-anchor="end" class="cl">re-reading it on every step</text>
+<rect x="210" y="66" width="77.4" height="26" fill="#b4532a"/>
+<text x="293.4" y="84" class="cv">25%</text>
+<text x="202" y="120" text-anchor="end" class="cl">writing (thinking and the review)</text>
+<rect x="210" y="102" width="36.7" height="26" fill="#b4532a"/>
+<text x="252.7" y="120" class="cv">12%</text>
+</svg>
+<svg viewBox="0 0 640 214" role="img" aria-label="Average cost of a review on Astra, by how many lines the PR changes">
+<text x="0" y="16" class="ct">Average cost of a review on Astra, by how many lines the PR changes</text>
+<text x="202" y="48" text-anchor="end" class="cl">up to 400 lines</text>
+<rect x="210" y="30" width="57.5" height="26" fill="#b4532a"/>
+<text x="273.5" y="48" class="cv">$1.35  (41 reviews)</text>
+<text x="202" y="84" text-anchor="end" class="cl">400 to 1,000</text>
+<rect x="210" y="66" width="73.6" height="26" fill="#b4532a"/>
+<text x="289.6" y="84" class="cv">$1.72  (25 reviews)</text>
+<text x="202" y="120" text-anchor="end" class="cl">1,000 to 3,000</text>
+<rect x="210" y="102" width="123.0" height="26" fill="#b4532a"/>
+<text x="339.0" y="120" class="cv">$2.88  (54 reviews, 1 posted nothing)</text>
+<text x="202" y="156" text-anchor="end" class="cl">3,000 to 10,000</text>
+<rect x="210" y="138" width="164.2" height="26" fill="#b4532a"/>
+<text x="380.2" y="156" class="cv">$3.85  (12 reviews)</text>
+<text x="202" y="192" text-anchor="end" class="cl">over 10,000</text>
+<rect x="210" y="174" width="195.0" height="26" fill="#b4532a"/>
+<text x="411.0" y="192" class="cv">$4.57  (23 reviews, 6 posted nothing)</text>
+</svg>
+<p>Three groups of spend stand out today:</p>
+<table>
+<tr><th>Group</th><th class="n">Reviews</th><th class="n">Dollars</th><th>What would change it</th></tr>
+<tr><td>Astra reviews in advisory repos</td><td class="n">104</td><td class="n">$322</td><td>Sol by default there. At Sol's prices this is $40 to $65.</td></tr>
+<tr><td>Astra reviews of PRs with 400 to 3,000 changed lines</td><td class="n">79</td><td class="n">$199</td><td>A higher size bar for Astra.</td></tr>
+<tr><td>Reviews after a push to a PR already reviewed</td><td class="n">71</td><td class="n">$138</td><td>Reviewing only the new commits (PR 222). Over 3 to 16 November this group was half of everything, $1,455 of $2,932.</td></tr>
+</table>
+<p>The groups overlap, so the amounts do not add up.</p>
+<p>What we know about quality is thin. On 13 test PRs with planted bugs Sol found everything Astra found, in three runs (39 of 39). On 4 real PRs where Astra had caught something, Sol missed one.</p>
+
+<h2>4. Reviewing only the new commits: the trade</h2>
+<p>Today, after every push, Loop reads the whole PR again. With PR 222 switched on it reads what changed since its last review and re-checks the findings it had raised. The first review of a PR stays a full one, and so does any review after a rebase or a force push.</p>
+<table>
+<tr><th>You gain</th><th>You risk</th></tr>
+<tr><td>
+About half the cost of a re-review in the test (8 PRs, three runs: $1.75 against $3.60). A ten-line push to a 1,600-line PR cost $0.10 instead of $0.74.<br><br>
+Fewer false alarms. After a merge of the main branch, the full review raised two findings on files the merge brought in, in all three runs. The new-commits review did not.
+</td><td>
+A push can break code it does not touch, code that an earlier commit added. The test has two such cases and both were caught every time, but they are small. On a large real PR this is the way a bug gets through.<br><br>
+A small push to a large or protected PR goes to Sol, because the push is small. Sol is the model that missed one real finding of four.<br><br>
+Patch's review after a push also looks at the new commits (on 222 it wrote "I reviewed the new commits"). With this on, neither reviewer rereads the whole PR.<br><br>
+PRs of 100 files or more never get it, so the largest PRs cost what they cost now.
+</td></tr>
+</table>
+<p><b>Your decision, 21:36 UTC in the other chat ("2b"):</b> on, but a review of new commits keeps the model the whole PR would get, so a small push to a large PR stays on Astra. That removes the second risk in the table and gives up part of the saving. The task in that chat is making the change; the other three risks stay. If you want a safety net for the first one, I can add one full re-read when the reviewers agree a PR is ready, before the approval.</p>
+
+<h2>5. Very large PRs: there is no full review today</h2>
+<p>You said a review must be complete and should not cost 6 dollars. For most PRs that is what happens. For the largest it is not possible the way Loop works now, on any budget.</p>
+<p>A model reads text in units called tokens, and it can hold a limited number at once: 400,000 for Astra, 500,000 for Sol. Today's large PRs took about 24 tokens per changed line. A 30,000-line PR is then about 720,000 tokens. It does not fit.</p>
+<p>What happened on the 23 reviews of PRs over 10,000 lines today ($105):</p>
+<ul>
+<li>6 tried to read everything, ran into the 6 dollar limit and posted nothing.</li>
+<li>10 of the 17 that finished took in less than half of what the PR holds, by that 24 tokens a line. One PR of 222,608 lines was "reviewed" for $4.27 after taking in under a tenth of it. Those reviews do not say what they skipped.</li>
+</ul>
+<p>The way to a real full review is to read such a PR in parts: split the files into groups that fit, review each group, then write one verdict. On Astra that costs 12 to 15 dollars for 30,000 lines, since reading alone is about 10. On Sol it would be about $2.50 by the price list, and I had proposed that. You have since said no to Sol where it can miss a finding, so that proposal is withdrawn.</p>
+<p>The task in the other chat wrote a design that keeps the strong model: Loop itself lists every file, leaves out what no reviewer reads (lock files, generated code, snapshots, large data files) and names it in the review, and reads the rest in parts. It is in <code>~/sorcar/plans/2026-11-17-loop-very-large-prs.md</code>. Its estimate is about 15 dollars for a 30,000-line PR, more than today, for a review that is complete; the saving comes from later pushes being read as new commits only. Nothing is built yet.</p>
+
+<h2>6. PRs that Patch writes</h2>
+<p>The case was <a href="https://github.com/hunters-ai/helm-charts/pull/4358">helm-charts 4358</a>: Patch opened it for Ilya, both reviewers were clean, Ilya approved, and it still could not merge. It is still open. One approval from anyone but Ilya merges it today.</p>
+<p>You first chose both fixes, then said a PR Patch wrote for a person should count as that person's PR, under the same rules, and say who asked. What I did with that:</p>
+<ul>
+<li><b>Built:</b> PR 224. Patch cannot approve its own PR, so Loop posts the approval once both are clean. This is what a person's PR gets from Patch.</li>
+<li><b>Not built:</b> the emergency rule. If the person who asked counts as the author, their own approval cannot count, so there is nothing to add.</li>
+<li><b>Needs your yes or no:</b> a second check, the separation-of-duties one, wants a person's approval on every PR a bot opened. A person's own PR needs none when both reviewers agree. Your rule, taken to its end, removes that person for Patch's PRs. I did not build it, because on a PR Patch wrote, Patch is reviewing its own code and Loop is the only independent reviewer, and this check is part of what the auditors look at.</li>
+<li><b>Not started:</b> a visible "asked by" line in Patch's PRs. Today the name is in a hidden marker.</li>
+</ul>
+
+<h2>7. Message for Dash</h2>
+<div class="msg">
+<p>Hey Dash, quick one on what we pay for Loop (the PR review agent).</p>
+<p>Today I turned it on for every repo. So far today (22:00 UTC) it is about $970 on the AWS bill for 297 PRs, so about $3.3 a PR. Last week, on the few repos it covered, it was about $350 a working day.</p>
+<p>91% of it is gpt-6-astra, which gets every PR over 400 changed lines. The cheap model (gpt-6.1-sol) missed 1 of 4 real findings astra had caught, so I keep it to small PRs.</p>
+<p>Left alone, a normal weekday would be about $1,200, so around $29k a month. Right now Loop stops itself at about $785 a day, which a busy day reaches around 18:00 UTC, and then reviews wait for midnight.</p>
+<p>Two things I am already doing: review only the new commits after a push, and fix huge PRs (6 of today's 23 reviews of 10k+ line PRs ran out of budget and posted nothing).</p>
+<p>Is about $3 a PR ok for review? If yes I raise the cap, if not tell me the monthly number to aim for.</p>
+</div>
+<p class="src">Not sent. Every dollar in it is a billed dollar. It is short because you asked for a simpler one in the other chat. The source of each number is in <code>~/sorcar/notes/2026-11-17-dash-loop-cost-message.md</code>. The weekday and monthly figures are the other task's estimate; I did not re-derive them. Left out to keep it short: since tonight the advisory repos fall back to Sol once they have cost $400 in a day.</p>
+
+<h2>8. What I need from you</h2>
+<ol>
+<li>Merge 224? It changes nothing until switched on.</li>
+<li>Where to switch 224 on. My suggestion: the five, because elsewhere Loop's approval could count as the one approval a repository asks for.</li>
+<li>Patch's PRs: drop the person's approval when both reviewers are clean, or keep it (section 6).</li>
+<li>Send the message to Dash, or change it first.</li>
+<li>The $700 ceiling: by the estimate above it stops reviews tomorrow from about 18:00 UTC. Raise it now, or wait for Dash's answer.</li>
+</ol>
+
+<p class="src">Sources: for the charts, Loop's job table read at 21:13 UTC (339 turns with a recorded cost); for the daily totals, every turn's own cost estimate read at 21:59 UTC (<code>dump_all.py</code>, <code>an6.py</code> in this task's scratch folder), which matches the other task's reading at 21:00 (796 dollars); the bill ratio and the forecast from that task (<code>~/sorcar/notes/2026-11-17-loop-spend-scripts/</code>); PR sizes from GitHub; prices as AWS bills them, per million tokens (Astra: $13.75 read for the first time and stored, $1.10 re-read, $55 written; Sol: $2.75, $0.11, $11); <code>evals/results/2026-11-17-turn-cost.md</code> and <code>2026-11-17-delta-review.md</code> in hunters-ai/loop. PR sizes are as of this evening, so a PR that grew after its review sits in a larger group than it was reviewed at.</p>
+</body>
+</html>
