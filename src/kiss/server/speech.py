@@ -70,6 +70,7 @@ from kiss.core.kiss_agent import KISSAgent
 from kiss.core.models.model import Attachment
 from kiss.core.speech_synthesis import _env_timeout_seconds, audio_timeout_seconds
 from kiss.core.utils import replace_waiting_for_readers
+from kiss.server import aws_speech
 from kiss.server.language_id import (
     LANGUAGE_ID_TIMEOUT_SECONDS,
     VOICE,
@@ -970,19 +971,21 @@ def transcribe_pcm(
         retry_tail = b"\x00\x00" * int(RETRY_EXTRA_TAIL_SECONDS * SAMPLE_RATE)
         attempts = ((first_model, pcm), (retry_model, pcm + retry_tail))
         for attempt, (model_name, audio) in enumerate(attempts):
-            agent = KISSAgent("voice-transcriber")
             try:
-                reply = agent.run(
-                    model_name=model_name,
-                    prompt_template=prompt,
-                    system_prompt=DICTATION_SYSTEM_PROMPT,
-                    is_agentic=False,
-                    verbose=False,
-                    model_config=_transcription_config(model_name),
-                    attachments=[
-                        Attachment(pcm_to_wav_bytes(audio), "audio/wav")
-                    ],
-                )
+                if aws_speech.enabled():
+                    reply = aws_speech.transcription_reply(pcm_to_wav_bytes(audio))
+                else:
+                    reply = KISSAgent("voice-transcriber").run(
+                        model_name=model_name,
+                        prompt_template=prompt,
+                        system_prompt=DICTATION_SYSTEM_PROMPT,
+                        is_agentic=False,
+                        verbose=False,
+                        model_config=_transcription_config(model_name),
+                        attachments=[
+                            Attachment(pcm_to_wav_bytes(audio), "audio/wav")
+                        ],
+                    )
             except Exception as err:
                 if attempt or model_name == retry_model:
                     raise
