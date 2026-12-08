@@ -74,6 +74,7 @@ import websockets
 
 from kiss.core import config as config_module
 from kiss.core.models.model import import_provider_module
+from kiss.server import aws_speech
 from kiss.server.speech import (
     BLOCK_SIZE,
     DEFAULT_AUDIO_MODEL,
@@ -163,6 +164,8 @@ def transcribe_english(pcm: bytes) -> dict[str, Any] | None:
     and names that language.  Its text is the transcript only when it
     names English alone and the text is in Latin script: a two-word
     Hindi phrase came back in Devanagari under the label ``en``.
+    Without an OpenAI key Amazon Transcribe hears it instead
+    (:mod:`kiss.server.aws_speech`), under the same rules.
 
     Args:
         pcm: The utterance as 16 kHz mono s16le PCM, trimmed
@@ -177,6 +180,14 @@ def transcribe_english(pcm: bytes) -> dict[str, Any] | None:
     """
     if not pcm:
         return {"text": "", "language": None}
+    if aws_speech.enabled():
+        try:
+            text, language = aws_speech.transcribe_wav(pcm_to_wav_bytes(pcm))
+        except Exception:
+            logger.warning("Amazon Transcribe request failed", exc_info=True)
+            return None
+        languages = [language] if language else []
+        return _english(text, languages)
     base_url, api_key = _openai_endpoint()
     try:
         openai = import_provider_module("openai")
@@ -200,10 +211,14 @@ def transcribe_english(pcm: bytes) -> dict[str, Any] | None:
     except Exception:
         logger.warning("%s request failed", DICTATION_MODEL, exc_info=True)
         return None
-    text = (reply.text or "").strip()
+    languages = [language.code for language in reply.languages or []]
+    return _english((reply.text or "").strip(), languages)
+
+
+def _english(text: str, languages: list[str]) -> dict[str, Any] | None:
+    """Return :func:`transcribe_english`'s answer for *text* heard in *languages*."""
     if not text:
         return {"text": "", "language": None}
-    languages = [language.code for language in reply.languages or []]
     if languages == ["en"] and _is_latin(text):
         return {"text": text, "language": "en"}
     return None

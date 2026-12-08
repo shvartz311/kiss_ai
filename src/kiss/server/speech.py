@@ -61,6 +61,7 @@ from kiss.core.kiss_agent import KISSAgent
 from kiss.core.models.model import Attachment
 from kiss.core.speech_synthesis import _env_timeout_seconds, audio_timeout_seconds
 from kiss.core.utils import replace_waiting_for_readers
+from kiss.server import aws_speech
 
 #: The spoken wake phrase (the browser's ``media/voice.js`` listens for
 #: it).  "Hey Sorcar" replaced "Abracadabra" on 2026-11-08 at the
@@ -909,18 +910,20 @@ def transcribe_pcm(
         # prone to the refusal (see TRAILING_SILENCE_KEEP_SECONDS).
         retry_tail = b"\x00\x00" * int(RETRY_EXTRA_TAIL_SECONDS * SAMPLE_RATE)
         for attempt, audio in enumerate((pcm, pcm + retry_tail)):
-            agent = KISSAgent("voice-transcriber")
-            reply = agent.run(
-                model_name=audio_model,
-                prompt_template=TRANSCRIPTION_USER_PROMPT,
-                system_prompt=DICTATION_SYSTEM_PROMPT,
-                is_agentic=False,
-                verbose=False,
-                model_config=model_config,
-                attachments=[
-                    Attachment(pcm_to_wav_bytes(audio), "audio/wav")
-                ],
-            )
+            if aws_speech.enabled():
+                reply = aws_speech.transcription_reply(pcm_to_wav_bytes(audio))
+            else:
+                reply = KISSAgent("voice-transcriber").run(
+                    model_name=audio_model,
+                    prompt_template=TRANSCRIPTION_USER_PROMPT,
+                    system_prompt=DICTATION_SYSTEM_PROMPT,
+                    is_agentic=False,
+                    verbose=False,
+                    model_config=model_config,
+                    attachments=[
+                        Attachment(pcm_to_wav_bytes(audio), "audio/wav")
+                    ],
+                )
             raw_text, language = parse_transcription_reply(reply)
             cleaned = clean_transcript(raw_text)
             text = cleaned if keep_wake_word else strip_leading_wake_word(cleaned)
