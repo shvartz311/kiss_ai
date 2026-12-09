@@ -1425,12 +1425,22 @@ class _HeadAwareServerConnection(ServerConnection):
         render, the certificate check, its compression).  ``websockets``
         finishes one whose client left meanwhile and logs two errors
         for the write to a connection that is closed already.
+
+        An HTTP answer (any ``process_request`` reply) ends the
+        connection, and ``websockets`` aborts it ``close_timeout`` after
+        sending, unsent bytes and all: a slow client got only the first
+        megabytes of the 40 MB wake-word model.  The answer gets the
+        whole ``open_timeout`` instead; a WebSocket keeps its own
+        ``close_timeout`` for its closing handshake.
         """
         self._handshake_task = asyncio.current_task()
+        close_timeout = self.close_timeout
+        self.close_timeout = _OPEN_TIMEOUT_SECONDS
         try:
             await super().handshake(*args, **kwargs)
         finally:
             self._handshake_task = None
+            self.close_timeout = close_timeout
 
     def _drop_handshake(self) -> None:
         """Cancel the opening handshake of a client that has left.

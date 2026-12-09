@@ -24,6 +24,7 @@ override read at call time by ``speech.download_timeout_seconds``.
 
 from __future__ import annotations
 
+import asyncio
 import http.server
 import os
 import socket
@@ -42,6 +43,7 @@ import kiss.server.web_server as ws
 from kiss.core.file_lock import lock_exclusive, unlock
 from kiss.server import speech
 from kiss.tests.local_ws import make_test_tls
+from kiss.tests.server.conftest import find_free_port, no_verify_ssl
 
 
 def _trickle(listener: socket.socket, head: bytes, tail: bytes, stop: threading.Event) -> None:
@@ -395,6 +397,63 @@ class TestVoiceModelDownloadTimeout(unittest.TestCase):
         self.enterContext(pytest.MonkeyPatch.context()).setenv("SSL_CERT_FILE", str(ca_file))
         speech._download_url_to_file(url, fetched)
         self.assertEqual(fetched.read_bytes(), payload)
+
+
+def _slow_get(port: int, path: str, pause: float) -> tuple[int, bytes]:
+    """GET *path* from the daemon, read nothing for *pause* s, then read it all.
+
+    Returns the ``Content-Length`` the daemon announced and the body it
+    actually delivered.  It speaks TLS, as the s10s router does to a
+    pod, and its small receive buffer keeps most of the body in the
+    daemon's send buffer, as a slow browser behind that router does.
+    """
+    raw = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    raw.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 64 * 1024)
+    raw.settimeout(30)
+    raw.connect(("127.0.0.1", port))
+    with no_verify_ssl().wrap_socket(raw) as sock:
+        sock.sendall(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+        time.sleep(pause)
+        data = bytearray()
+        while chunk := sock.recv(1 << 20):
+            data += chunk
+    head, _, body = bytes(data).partition(b"\r\n\r\n")
+    lengths = [
+        int(line.split(b":", 1)[1])
+        for line in head.split(b"\r\n")
+        if line.lower().startswith(b"content-length:")
+    ]
+    return lengths[0], body
+
+
+class TestVoiceModelSlowClient(unittest.IsolatedAsyncioTestCase):
+    """The daemon delivers the whole archive to a client slower than ``close_timeout``.
+
+    A ``process_request`` answer ends the connection, and ``websockets``
+    aborted it ``close_timeout`` (10 s) after the handshake whatever was
+    still unsent: over the s10s router a browser got 15 of the 41 MB and
+    the voice trigger could not load its model.
+    """
+
+    async def test_slow_reader_gets_the_whole_archive(self) -> None:
+        """A reader that stalls past ``close_timeout`` still gets every byte."""
+        from kiss.server.web_server import RemoteAccessServer
+
+        cache = ws._voice_model_cache_path()
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        payload = os.urandom(24 * 1024 * 1024)
+        cache.write_bytes(payload)
+        self.addCleanup(cache.unlink, True)
+        work_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(work_dir.cleanup)
+        port = find_free_port()
+        server = RemoteAccessServer(host="127.0.0.1", port=port, work_dir=work_dir.name)
+        await server.start_async()
+        self.addAsyncCleanup(server.stop_async)
+        length, body = await asyncio.to_thread(_slow_get, port, "/voice-model.tar.gz", 12)
+        self.assertEqual(length, len(payload))
+        self.assertEqual(len(body), len(payload), "the daemon cut the archive short")
+        self.assertEqual(body, payload)
 
 
 if __name__ == "__main__":
