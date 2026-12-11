@@ -918,15 +918,16 @@ def schedule_weekly_rsi7d(work_dir: str) -> str:
     ``cron_job("ensure")`` looks the job up by :data:`RSI7D_JOB_NAME` in the
     cron store (``$KISS_HOME/cron/jobs.json``) under the store's lock: an
     enabled one is left as it is (so a retuned schedule or budget
-    survives), a paused one is resumed, and when there is none the job
-    of :func:`weekly_rsi7d_job` is created.
+    survives), a paused one is resumed, one whose pinned model can no
+    longer run (retired by the provider) is repinned to this job's model,
+    and when there is none the job of :func:`weekly_rsi7d_job` is created.
 
     Args:
         work_dir: Work directory of the run in which ``autorouter`` was picked.
 
     Returns:
-        The cron tool's reply (YAML): ``exists``, ``resumed`` or ``created``
-        with the job, or ``error``.
+        The cron tool's reply (YAML): ``exists``, ``resumed``,
+        ``repinned`` or ``created`` with the job, or ``error``.
     """
     from kiss.agents.sorcar.cron_agent import cron_job
 
