@@ -51,8 +51,10 @@ from kiss.agents.sorcar.cron_agent import (
     tick,
 )
 from kiss.agents.sorcar.sea_settings import WORKER_DEFAULTS
+from kiss.core import config as config_module
 from kiss.core import tool_interrupt
 from kiss.core.config import kiss_home
+from kiss.core.models.model_info import get_available_models
 from kiss.tests.agents.sorcar.test_audit0903_stop_timeout_lost_result import (
     _TOKEN,
     _FakeDaemon,
@@ -2080,6 +2082,63 @@ def test_ensure_of_a_finished_one_shot_reports_the_resume_error() -> None:
     assert reply == {
         "error": f"one-shot job {created['id']!r} already ran; create a new job instead",
     }
+
+
+_RETIRED = (
+    "<p>KISSError: Last error: Error code: 404 - {'message': 'Access denied. This Model"
+    " is marked by provider as Legacy and you have not been actively using the model"
+    " in the last 30 days.'}</p>"
+)
+
+
+def _ensure_on(model: str, prompt: str) -> dict:
+    """Parse the reply of ``cron_job("ensure")`` for a weekly job pinned to *model*."""
+    return dict(yaml.safe_load(cron_job(
+        "ensure", name="weekly pinned", schedule="0 1 * * 6", prompt=prompt,
+        model_name=model, max_budget="30",
+    )))
+
+
+def test_ensure_repins_a_job_whose_model_can_no_longer_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``ensure`` swaps in the spec's model and prompt when the stored model is dead.
+
+    Dead means no configured provider serves it, or its last run failed with
+    the provider refusing the model (Bedrock's Legacy 404).  A live model, a
+    different failure, or a job without a model is left as it is, and the
+    stored schedule and budget survive a repin.
+    """
+    monkeypatch.setattr(config_module.DEFAULT_CONFIG, "OPENROUTER_API_KEY", "sk-test")
+    live = "openrouter/anthropic/claude-fable-5.2-max"
+    older = "openrouter/anthropic/claude-opus-4.1"
+    assert {live, older} <= set(get_available_models())
+
+    job_id = _ensure_on("retired/no-such-model", "run on the old model")["created"]["id"]
+    _set_job_fields(job_id, max_budget=12.0)
+    repinned = _ensure_on(older, f"run on {older}")["repinned"]
+    assert repinned["id"] == job_id and repinned["model_name"] == older
+    (stored,) = load_jobs()
+    assert stored["prompt"] == f"run on {older}" and stored["max_budget"] == 12.0
+    # A runnable model is kept, whatever the spec now asks for.
+    assert _ensure_on(live, "newer spec")["exists"]["model_name"] == older
+    # Its last run failed for another reason: still kept.
+    _set_job_fields(job_id, last_status="error", last_summary="<p>timed out</p>")
+    assert _ensure_on(live, "newer spec")["exists"]["model_name"] == older
+    # The provider refused the model: repinned, and a paused job is resumed too.
+    _set_job_fields(job_id, last_summary=_RETIRED, failure_streak=4)
+    cron_job("pause", job_id=job_id)
+    repinned = _ensure_on(live, "newer spec")["repinned"]
+    assert repinned["model_name"] == live
+    (stored,) = load_jobs()
+    assert stored["enabled"] is True and stored["failure_streak"] == 0
+    assert stored["prompt"] == "newer spec"
+    # The refusal names the old model, so the same spec does not repin again.
+    assert _ensure_on(live, "newer spec")["exists"]["id"] == job_id
+    # A job on the default model (no pin) always can run.
+    _set_job_fields(job_id, model_name="")
+    assert "model_name" not in _ensure_on(live, "newer spec")["exists"]
+    assert load_jobs()[0]["model_name"] == ""
 
 
 def _wait_for_run(job_id: str, timeout: float = 20.0) -> dict[str, Any]:

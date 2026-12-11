@@ -2839,6 +2839,44 @@ def _parse_amount(option: str, text: str) -> float:
     return number
 
 
+_MODEL_REFUSED = re.compile(
+    r"marked by provider as Legacy|model identifier is invalid|model_not_found"
+    r"|not_found_error\W+message\W+model:|model \S+ does not exist",
+    re.IGNORECASE,
+)
+"""Provider errors that refuse the requested model itself (retired, unknown or
+not served to this account), as stored in a failed run's ``last_summary``:
+Bedrock's Legacy-model 404 and invalid identifier, OpenAI's ``model_not_found``
+and Anthropic's ``not_found_error`` naming the model."""
+
+
+def pinned_model_cannot_run(job: dict[str, Any]) -> bool:
+    """Return whether the model *job* pins can no longer run here.
+
+    A job without a model runs on the default model and always can.  A
+    pinned model cannot when no configured provider serves it
+    (:func:`~kiss.core.models.model_info.get_available_models`) or when
+    the job's last run failed because the provider refused that model
+    (:data:`_MODEL_REFUSED`), as Bedrock does for a model it retired.
+
+    Args:
+        job: A stored job record.
+
+    Returns:
+        ``True`` when every further run on the pinned model would fail.
+    """
+    from kiss.core.models.model_info import get_available_models
+
+    model = str(job.get("model_name") or "")
+    if not model:
+        return False
+    if model not in get_available_models():
+        return True
+    return job.get("last_status") == "error" and bool(
+        _MODEL_REFUSED.search(str(job.get("last_summary") or ""))
+    )
+
+
 def _create_or_ensure(
     action: str,
     name: str,
@@ -2867,7 +2905,8 @@ def _create_or_ensure(
     Returns:
         ``{"created": <job view>}`` (with a ``note`` when the delivery
         was forced to ``none``), ``{"exists": ...}`` / ``{"resumed": ...}``
-        for ``ensure`` (``exists`` also for ``seed``), or ``{"error":
+        / ``{"repinned": ...}`` for ``ensure`` (``exists`` also for
+        ``seed``), or ``{"error":
         <text>}`` (a duplicate also carries the ``existing`` job).
     """
     if not name or not schedule:
@@ -2948,13 +2987,23 @@ def _create_or_ensure(
             named = [j for j in jobs if j.get("name") == name]
             existing = named[0] if named else duplicate
             if existing is not None:
-                if existing.get("enabled"):
+                repin = (
+                    job["model_name"] != existing.get("model_name")
+                    and pinned_model_cannot_run(existing)
+                )
+                if existing.get("enabled") and not repin:
                     return {"exists": _job_view(existing)}
-                error = _enable(existing)
+                if repin:
+                    existing["model_name"] = job["model_name"]
+                    existing["command" if existing.get("command") else "prompt"] = (
+                        job["command"] or job["prompt"]
+                    )
+                    existing["failure_streak"] = 0
+                error = "" if existing.get("enabled") else _enable(existing)
                 if error:
                     return {"error": error}
                 save_jobs(jobs)
-                return {"resumed": _job_view(existing)}
+                return {"repinned" if repin else "resumed": _job_view(existing)}
         if duplicate is not None:
             state = "paused" if not duplicate.get("enabled") else "scheduled"
             hint = (
@@ -3012,6 +3061,10 @@ def cron_job(
       failing that, a ``create``-duplicate of the spec) already exists:
       an enabled one is left as it is (``exists``), a paused one is
       resumed (``resumed``); only when there is none is the job created.
+      A job whose pinned model can no longer run (no provider serves
+      it, or its last run failed because the provider refused it) gets
+      the spec's model and task instead (``repinned``, resumed if paused).
+      The rest of the stored job (schedule, budget, delivery) is kept.
       Atomic under the store lock, for a job that code re-registers on
       every trigger (autorouter's weekly ``/rsi7d``).
     - ``list``: list all jobs with their next/last run times.
