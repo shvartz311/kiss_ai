@@ -1,11 +1,10 @@
 """Voice input without an OpenAI key: :mod:`kiss.server.aws_speech`.
 
 The daemon's real requests go, signed with stand-in credentials, to
-:class:`AwsApi`, a local stand-in for Amazon Transcribe and Amazon
-Translate (``AWS_ENDPOINT_URL_TRANSCRIBE`` / ``_TRANSLATE``) that
-answers what a test tells it to and keeps what it was asked.  What
-the services make of real speech is measured, not tested: the numbers
-are in the module's docstring.
+:class:`AwsApi`, a local stand-in for Amazon Transcribe
+(``AWS_ENDPOINT_URL_TRANSCRIBE``) that answers what a test tells it to
+and keeps what it was asked.  What the service makes of real speech is
+measured, not tested: the numbers are in the module's docstring.
 
 Not reachable here: a request that cannot be made at all (no network);
 the branch is the same ``except`` an answer of AWS's refusal takes.
@@ -33,7 +32,7 @@ SPEECH = _tone_pcm(1.0)
 
 
 class AwsApi:
-    """A local Transcribe and Translate that answer as scripted."""
+    """A local Transcribe that answers as scripted."""
 
     def __init__(self, heard: list[dict[str, Any]], status: int = 200) -> None:
         self.heard = heard
@@ -48,15 +47,13 @@ class AwsApi:
                 api.asked.append((target, body, self.headers["Authorization"]))
                 if api.status != 200:
                     answer: dict[str, Any] = {"__type": "AccessDeniedException"}
-                elif target == "Transcribe.TranscribeAudio":
+                else:
                     heard = api.heard[min(len(api.asked) - 1, len(api.heard) - 1)]
                     metadata = {"LanguageCode": heard["language"]} if heard["language"] else {}
                     answer = {"TranscriptResponse": {
                         "Metadata": metadata,
                         "Results": {"Transcript": heard["text"]},
                     }}
-                else:
-                    answer = {"TranslatedText": f"English of {body['Text']}"}
                 data = json.dumps(answer).encode()
                 self.send_response(api.status)
                 self.send_header("Content-Length", str(len(data)))
@@ -94,7 +91,6 @@ def use_aws_api(test: Any, heard: list[dict[str, Any]], status: int = 200) -> Aw
     test.addCleanup(api.close)
     env = {
         "AWS_ENDPOINT_URL_TRANSCRIBE": api.url,
-        "AWS_ENDPOINT_URL_TRANSLATE": api.url,
         "AWS_ACCESS_KEY_ID": "AKIDKISSTEST",
         "AWS_SECRET_ACCESS_KEY": "kiss-test-secret",
         "AWS_REGION": "us-west-2",
@@ -125,25 +121,24 @@ def _wav_pcm(body: dict[str, Any]) -> bytes:
 class AwsSpeechTest(IsolatedAsyncioTestCase):
     """What the composer's mic and the wake word get from AWS."""
 
-    async def test_the_mic_types_english_and_translates_other_speech(self) -> None:
-        for heard, transcript, targets in (
+    async def test_the_mic_types_the_words_as_said(self) -> None:
+        # Each utterance is heard twice: for the words, and to tell speech from noise.
+        for heard, transcript in (
             ([{"text": "Fix the bug.", "language": "en-US"}],
-             {"text": "Fix the bug.", "language": "en"}, ["TranscribeAudio"]),
-            # Other speech is heard again for the translation.
+             {"text": "Fix the bug.", "language": "en"}),
+            # Other speech stays in its language: nothing is translated.
             ([{"text": "Corrige le bug.", "language": "fr-FR"}],
-             {"text": "English of Corrige le bug.", "language": "fr"},
-             ["TranscribeAudio", "TranscribeAudio", "TranslateText"]),
+             {"text": "Corrige le bug.", "language": "fr"}),
             # The product's name: transcribe_pcm decides, and drops nothing of it.
             ([{"text": "Tell Sorcar to commit.", "language": "en-US"}],
-             {"text": "Tell Sorcar to commit.", "language": "en"},
-             ["TranscribeAudio", "TranscribeAudio"]),
+             {"text": "Tell Sorcar to commit.", "language": "en"}),
             # No words in it, or none in a language Transcribe knows.
-            ([{"text": "", "language": None}], {"text": "", "language": None}, ["TranscribeAudio"]),
+            ([{"text": "", "language": None}], {"text": "", "language": None}),
         ):
             with self.subTest(heard=heard):
                 api = use_aws_api(self, heard)
                 self.assertEqual(await transcribe(SPEECH), transcript)
-                self.assertEqual(api.targets(), targets)
+                self.assertEqual(api.targets(), ["TranscribeAudio", "TranscribeAudio"])
                 target, body, authorization = api.asked[0]
                 self.assertEqual(_wav_pcm(body), SPEECH)
                 self.assertEqual(body["LanguageDetectionMode"], "IDENTIFY_LANGUAGE")
@@ -151,13 +146,6 @@ class AwsSpeechTest(IsolatedAsyncioTestCase):
                                  [{"Language": "en", "Phrases": [{"Text": "Sorcar"}]}])
                 self.assertIn("Credential=AKIDKISSTEST/", authorization)
                 self.assertIn("/us-west-2/transcribe/aws4_request", authorization)
-        api = use_aws_api(self, [{"text": "Hola.", "language": "es-US"}])
-        await transcribe(SPEECH)
-        _, body, authorization = api.asked[-1]
-        self.assertEqual(
-            body, {"Text": "Hola.", "SourceLanguageCode": "es", "TargetLanguageCode": "en"},
-        )
-        self.assertIn("/us-west-2/translate/aws4_request", authorization)
 
     async def test_a_refusal_types_nothing_and_says_why(self) -> None:
         api = use_aws_api(self, [], status=400)

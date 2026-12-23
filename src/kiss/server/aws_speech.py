@@ -6,20 +6,18 @@
 """Speech to text on AWS for a daemon that has no OpenAI key.
 
 Without an OpenAI key the voice input asks Amazon Transcribe
-(``TranscribeAudio``, one request per utterance, no S3) for the words
-and the spoken language, and Amazon Translate for the English of speech
-in another language.  The daemon's AWS credentials sign the requests
-(an IRSA role on a pod); they need ``transcribe:TranscribeAudio`` and
-``translate:TranslateText``.  ``AWS_ENDPOINT_URL_TRANSCRIBE`` and
-``AWS_ENDPOINT_URL_TRANSLATE`` redirect the requests, as they do the
+(``TranscribeAudio``, one request per utterance, no S3) for the words,
+as they were said, and the spoken language: like the audio model, it
+never translates them.  The daemon's AWS credentials sign the requests
+(an IRSA role on a pod); they need ``transcribe:TranscribeAudio``.
+``AWS_ENDPOINT_URL_TRANSCRIBE`` redirects the requests, as it does the
 AWS SDKs'.
 
 Measured on 8 Dec 2026 with ten synthesized commands (seven English,
 one French, one Spanish, one Russian) in us-west-2: Transcribe wrote
 every English word, and the wake word as "Sorcar" or "Sircar" with
 "Sorcar" in its inline vocabulary ("Hazergar" and "Sarkar" without
-it), in 0.3 to 0.7 s; Translate gave the English of the French and the
-Spanish ones in 0.1 s.  TranscribeAudio knows eleven languages (en, de,
+it), in 0.3 to 0.7 s.  TranscribeAudio knows eleven languages (en, de,
 es, fr, it, pt, ja, ko and three of Chinese): the Russian command came
 back without words.  Hebrew and Ukrainian are not among them either.
 """
@@ -41,12 +39,8 @@ from kiss.core import config as config_module
 
 #: Words Transcribe is told to expect, as it should write them.
 VOCABULARY = [{"Text": "Sorcar"}]
-#: Bound of one Transcribe or Translate request.
+#: Bound of one Transcribe request.
 REQUEST_TIMEOUT_SECONDS = 15.0
-_TARGETS = {
-    "transcribe": "Transcribe.TranscribeAudio",
-    "translate": "AWSShineFrontendService_20170701.TranslateText",
-}
 
 
 def enabled() -> bool:
@@ -67,11 +61,10 @@ def _session() -> Session:
     return get_session()
 
 
-def _call(service: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Send one signed JSON request to *service* and return its answer.
+def _call(body: dict[str, Any]) -> dict[str, Any]:
+    """Send one signed ``TranscribeAudio`` request and return its answer.
 
     Args:
-        service: ``"transcribe"`` or ``"translate"``.
         body: The request's parameters.
 
     Returns:
@@ -87,8 +80,8 @@ def _call(service: str, body: dict[str, Any]) -> dict[str, Any]:
     if credentials is None:
         raise RuntimeError("no AWS credentials for voice input")
     region = session.get_config_variable("region") or "us-west-2"
-    url = os.environ.get(f"AWS_ENDPOINT_URL_{service.upper()}", "").strip() or (
-        f"https://{service}.{region}.amazonaws.com/"
+    url = os.environ.get("AWS_ENDPOINT_URL_TRANSCRIBE", "").strip() or (
+        f"https://transcribe.{region}.amazonaws.com/"
     )
     request = AWSRequest(
         method="POST",
@@ -96,10 +89,10 @@ def _call(service: str, body: dict[str, Any]) -> dict[str, Any]:
         data=json.dumps(body),
         headers={
             "Content-Type": "application/x-amz-json-1.1",
-            "X-Amz-Target": _TARGETS[service],
+            "X-Amz-Target": "Transcribe.TranscribeAudio",
         },
     )
-    SigV4Auth(credentials.get_frozen_credentials(), service, region).add_auth(request)
+    SigV4Auth(credentials.get_frozen_credentials(), "transcribe", region).add_auth(request)
     answer = httpx.post(
         url,
         content=request.body,
@@ -107,7 +100,7 @@ def _call(service: str, body: dict[str, Any]) -> dict[str, Any]:
         timeout=REQUEST_TIMEOUT_SECONDS,
     )
     if answer.is_error:
-        raise RuntimeError(f"{service} answered {answer.status_code}: {answer.text[:300]}")
+        raise RuntimeError(f"transcribe answered {answer.status_code}: {answer.text[:300]}")
     result: dict[str, Any] = answer.json()
     return result
 
@@ -122,7 +115,7 @@ def transcribe_wav(wav: bytes) -> tuple[str, str | None]:
         ``(text, language)``: ``language`` is a base tag such as
         ``"en"``, ``None`` when Transcribe named none.
     """
-    reply = _call("transcribe", {
+    reply = _call({
         "Media": {"MediaBytes": base64.b64encode(wav).decode()},
         "LanguageDetectionMode": "IDENTIFY_LANGUAGE",
         "VocabularySettings": [{"Language": "en", "Phrases": VOCABULARY}],
@@ -133,24 +126,15 @@ def transcribe_wav(wav: bytes) -> tuple[str, str | None]:
 
 
 def transcription_reply(wav: bytes) -> str:
-    """Return what a transcription agent would: the language tag, then the English.
+    """Return what a transcription agent would: the language tag, then the words.
 
     Args:
         wav: The utterance as a WAV file.
 
     Returns:
         Two lines for :func:`kiss.server.speech.parse_transcription_reply`:
-        the spoken language and the English of the words (Translate's,
-        when they are not English); the words alone when Transcribe
-        named no language.
+        the spoken language and the words as they were said; the words
+        alone when Transcribe named no language.
     """
     text, language = transcribe_wav(wav)
-    if language is None:
-        return text
-    if text and language != "en":
-        text = str(_call("translate", {
-            "Text": text,
-            "SourceLanguageCode": language,
-            "TargetLanguageCode": "en",
-        })["TranslatedText"])
-    return f"{language}\n{text}"
+    return text if language is None else f"{language}\n{text}"
