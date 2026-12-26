@@ -971,11 +971,12 @@ def transcribe_pcm(
         retry_tail = b"\x00\x00" * int(RETRY_EXTRA_TAIL_SECONDS * SAMPLE_RATE)
         attempts = ((first_model, pcm), (retry_model, pcm + retry_tail))
         for attempt, (model_name, audio) in enumerate(attempts):
+            agent = KISSAgent("voice-transcriber")
             try:
                 if aws_speech.enabled():
                     reply = aws_speech.transcription_reply(pcm_to_wav_bytes(audio))
                 else:
-                    reply = KISSAgent("voice-transcriber").run(
+                    reply = agent.run(
                         model_name=model_name,
                         prompt_template=prompt,
                         system_prompt=DICTATION_SYSTEM_PROMPT,
